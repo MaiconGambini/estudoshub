@@ -1,0 +1,2774 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createAttempt,
+  createStepSubguide,
+  getConfig,
+  getDomains,
+  getProviders,
+  getReviewQueue,
+  getRunnerCapabilities,
+  getSession,
+  getStudy,
+  observeMemory,
+  patchRoadmapSubitem,
+  previewPrompt,
+  readSourceFile,
+  runCodeSandbox,
+  saveConfig,
+  saveMemoryMd,
+  saveNotesMd,
+  saveRoadmapMd,
+  streamChat,
+  streamSideChat,
+  syncObsidian,
+  updateRoadmapItem,
+  uploadAttachment,
+} from "../lib/apiClient";
+import type {
+  AiStage,
+  ChatMessage,
+  DomainProfile,
+  EffortLevel,
+  ExplanationStyle,
+  ImageAttachment,
+  PromptPreviewResponse,
+  ProviderId,
+  ProviderStatus,
+  QaFormat,
+  ReviewItem,
+  ReviewQueueResponse,
+  RoadmapItem,
+  RoadmapStatus,
+  RoadmapSubitem,
+  RunnerCapability,
+  SideMessage,
+  StreamAction,
+  StudyDetail,
+  StudyPace,
+  TutorConfig,
+  VoiceTone,
+} from "../types/contracts";
+import { EstudosHubLogo } from "../components/EstudosHubLogo";
+import { ModelSelector } from "../components/ModelSelector";
+import { TutorMessageBody } from "../components/TutorMessageBody";
+import { IdeCodeEditor } from "../components/IdeCodeEditor";
+import { MarkdownRenderer } from "../components/MarkdownRenderer";
+import { StepNotebookPanel } from "../components/StepNotebookPanel";
+import { KnowledgeGraphPanel } from "../components/KnowledgeGraphPanel";
+import { SourcesPanel } from "../components/SourcesPanel";
+import { ReviewQueuePanel } from "../components/ReviewQueuePanel";
+import { SessionSummaryModal } from "../components/SessionSummaryModal";
+import type { TaskSubmitPayload } from "../components/TaskChallengeCard";
+
+interface StudyRoomViewProps {
+  slug: string;
+  onBackToHub: () => void;
+  onToast: (msg: string) => void;
+}
+
+const STATUS_ORDER: RoadmapStatus[] = [
+  "not_seen",
+  "studying",
+  "practicing",
+  "mastered",
+];
+
+const STATUS_LABEL: Record<RoadmapStatus, string> = {
+  not_seen: "não visto",
+  studying: "estudando",
+  practicing: "praticando",
+  mastered: "dominado",
+};
+
+const STAGE_LABEL: Record<AiStage, string> = {
+  probing: "Sondando",
+  explaining: "Explicando",
+  practicing: "Praticando",
+};
+
+const EFFORT_LABEL: Record<EffortLevel, string> = {
+  low: "Baixo",
+  medium: "Médio",
+  high: "Alto",
+};
+
+// Precision Dark (EstudosHub): cor por estado de domínio e por estágio do tutor.
+const STATUS_COLOR: Record<RoadmapStatus, string> = {
+  not_seen: "var(--dim, #7a8390)",
+  studying: "var(--p, #78afff)",
+  practicing: "var(--c, #f4be57)",
+  mastered: "var(--ac, #c8f25b)",
+};
+
+const STATUS_TINT: Record<RoadmapStatus, string> = {
+  not_seen: "transparent",
+  studying: "rgba(120, 175, 255, 0.28)",
+  practicing: "rgba(244, 190, 87, 0.28)",
+  mastered: "rgba(200, 242, 91, 0.28)",
+};
+
+const STAGE_COLOR: Record<AiStage, string> = {
+  probing: "var(--p, #78afff)",
+  explaining: "var(--ac, #c8f25b)",
+  practicing: "var(--c, #f4be57)",
+};
+
+const MONO_FONT = "var(--mono, var(--f-mono, 'JetBrains Mono', ui-monospace, monospace))";
+
+function statusPillStyle(status: RoadmapStatus): React.CSSProperties | undefined {
+  if (status === "not_seen") return undefined;
+  return {
+    ["--c" as string]: STATUS_COLOR[status],
+    color: STATUS_COLOR[status],
+    borderColor: STATUS_TINT[status],
+    background: STATUS_TINT[status].replace("0.28", "0.07"),
+    fontVariantNumeric: "tabular-nums",
+  } as React.CSSProperties;
+}
+
+const COL_STORAGE_KEY = "extudos.cols";
+const DEF_COLS = { l: 240, r: 280 };
+const MIN_COL = 200;
+const MAX_COL = 480;
+const CENTER_MIN = 560;
+const SPLIT_W = 6;
+
+function clampStoredWidth(val: unknown, fallback: number, min: number): number {
+  if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
+  return Math.round(Math.max(min, Math.min(360, val)));
+}
+
+export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps) {
+  const [study, setStudy] = useState<StudyDetail | null>(null);
+  const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [config, setConfig] = useState<TutorConfig | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [sideMessages, setSideMessages] = useState<SideMessage[]>([]);
+  const [aiStage, setAiStage] = useState<AiStage>("probing");
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Modelo ativo no composer
+  const [activeProvider, setActiveProvider] = useState<ProviderId>("claude");
+  const [activeModel, setActiveModel] = useState<string>("claude-opus-5-5");
+  const [activeEffort, setActiveEffort] = useState<EffortLevel>("medium");
+
+  // Composer principal
+  const [inputMsg, setInputMsg] = useState("");
+  const [composerCodeMode, setComposerCodeMode] = useState(false);
+  const [composerCodeLang, setComposerCodeLang] = useState("rust");
+  const [pendingAttachments, setPendingAttachments] = useState<ImageAttachment[]>([]);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const [selectedSnippets, setSelectedSnippets] = useState<string[]>([]);
+  const [domains, setDomains] = useState<DomainProfile[]>([]);
+  const [sourcesCount, setSourcesCount] = useState(0);
+  const [centerView, setCenterView] = useState<"chat" | "notebook" | "graph">("chat");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
+  const [generatingSubguideFor, setGeneratingSubguideFor] = useState<string | null>(null);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamingText, setStreamingText] = useState("");
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const stageScrollRef = useRef<HTMLDivElement>(null);
+  const autoStartedRef = useRef(false);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
+
+  // Colunas & splitters
+  const roomRef = useRef<HTMLDivElement>(null);
+  const [cols, setCols] = useState<{ l: number; r: number }>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(COL_STORAGE_KEY) || "null") as {
+        l?: number;
+        r?: number;
+      } | null;
+      if (saved) {
+        return {
+          l: clampStoredWidth(saved.l, DEF_COLS.l, MIN_COL),
+          r: clampStoredWidth(saved.r, DEF_COLS.r, 240),
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return DEF_COLS;
+  });
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth < 1100 : false
+  );
+  const [draggingSide, setDraggingSide] = useState<"l" | "r" | null>(null);
+
+  // Esquerda: roadmap editor e arquivo fonte
+  const [editingRoadmap, setEditingRoadmap] = useState(false);
+  const [roadmapDraft, setRoadmapDraft] = useState("");
+  const [activeFile, setActiveFile] = useState<string | null>(null);
+  const [fileModal, setFileModal] = useState<{ path: string; content: string } | null>(
+    null
+  );
+
+  // Direita: abas, side-chat, fontes, memória, arquivos e revisões
+  const [rightTab, setRightTab] = useState<"chat" | "sources" | "memory" | "files" | "reviews">("chat");
+  const [runnerCapabilities, setRunnerCapabilities] = useState<RunnerCapability[]>([]);
+  const [reviewQueue, setReviewQueue] = useState<ReviewQueueResponse | null>(null);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [sideInput, setSideInput] = useState("");
+  const [sideStreaming, setSideStreaming] = useState(false);
+  const [sideStreamText, setSideStreamText] = useState("");
+  const sideAbortRef = useRef<AbortController | null>(null);
+
+  const [memoryDraft, setMemoryDraft] = useState("");
+  const [memorySaveState, setMemorySaveState] = useState<"saved" | "dirty" | "saving">("saved");
+  const [notesDraft, setNotesDraft] = useState("");
+  const [notesSaveState, setNotesSaveState] = useState<"saved" | "dirty" | "saving">("saved");
+  const [observingMemory, setObservingMemory] = useState(false);
+  const [savingMemory, setSavingMemory] = useState(false);
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [syncingObsidian, setSyncingObsidian] = useState(false);
+
+  // Gaveta Perfil & Modal Prompt
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [promptPreview, setPromptPreview] = useState<PromptPreviewResponse | null>(null);
+  const [loadingPrompt, setLoadingPrompt] = useState(false);
+
+  const loadRoom = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [studyData, sessionData, providersData, cfgData, domainsData, runnerData, reviewsData] =
+        await Promise.all([
+          getStudy(slug),
+          getSession(slug, "default"),
+          getProviders(),
+          getConfig(),
+          getDomains().catch(() => ({ domains: [] as DomainProfile[] })),
+          getRunnerCapabilities().catch(() => ({ capabilities: [] as RunnerCapability[], sandbox_mode: "none" })),
+          getReviewQueue(slug).catch(() => null),
+        ]);
+      setStudy(studyData);
+      setRoadmapDraft(studyData.roadmap_md);
+      setMemoryDraft(studyData.memory_md);
+      setMemorySaveState("saved");
+      setNotesDraft(studyData.notes_md);
+      setNotesSaveState("saved");
+      setSourcesCount(studyData.sources_count ?? 0);
+      setDomains(domainsData.domains);
+      setRunnerCapabilities(runnerData.capabilities);
+      setReviewQueue(reviewsData);
+      setMessages(sessionData.messages);
+      setSideMessages(sessionData.side_messages);
+      setAiStage(sessionData.ai_stage || studyData.ai_stage);
+      setProviders(providersData.providers);
+      setConfig(cfgData);
+      const chosenProvider = studyData.preferred_provider ?? cfgData.primary_provider;
+      const chosenModel = studyData.preferred_model ?? cfgData.primary_model;
+      const chosenEffort = studyData.preferred_effort ?? cfgData.primary_effort;
+      setActiveProvider(chosenProvider);
+      setActiveModel(chosenModel);
+      setActiveEffort(chosenEffort);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Erro ao carregar sala de estudo."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    void loadRoom();
+  }, [loadRoom]);
+
+  // Aborta streams em andamento ao desmontar ou trocar de estudo (LOW-6)
+  useEffect(() => {
+    return () => {
+      chatAbortRef.current?.abort();
+      sideAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setProfileOpen(false);
+        setPromptOpen(false);
+        setSummaryOpen(false);
+        setFileModal(null);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Persistência das larguras das colunas
+  useEffect(() => {
+    try {
+      localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(cols));
+    } catch {
+      // ignore
+    }
+  }, [cols]);
+
+  // Drag de splitters
+  useEffect(() => {
+    if (!draggingSide) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      const room = roomRef.current;
+      if (!room) return;
+      const rect = room.getBoundingClientRect();
+      const raw =
+        draggingSide === "l" ? e.clientX - rect.left : rect.right - e.clientX;
+      const otherW =
+        draggingSide === "l"
+          ? rightCollapsed
+            ? 48
+            : cols.r
+          : leftCollapsed
+          ? 48
+          : cols.l;
+      const maxByCenter = rect.width - otherW - CENTER_MIN - SPLIT_W * 2;
+      const clamped = Math.round(
+        Math.max(MIN_COL, Math.min(MAX_COL, Math.min(raw, maxByCenter)))
+      );
+      setCols((prev) => ({ ...prev, [draggingSide]: clamped }));
+    };
+
+    const onPointerUp = () => setDraggingSide(null);
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [draggingSide, cols.l, cols.r, leftCollapsed, rightCollapsed]);
+
+  const activeItem: RoadmapItem | undefined = useMemo(() => {
+    if (!study) return undefined;
+    return (
+      study.roadmap_items.find((i) => i.id === study.active_item_id) ??
+      study.roadmap_items[0]
+    );
+  }, [study]);
+
+  const activeSnippets = useMemo(() => {
+    const domId = study?.domain_profile ?? "general";
+    const dom = domains.find((d) => d.id === domId);
+    if (dom && dom.snippets.length > 0) return dom.snippets;
+    return config?.snippets ?? [];
+  }, [study?.domain_profile, domains, config?.snippets]);
+
+  const scrollToBottom = () => {
+    requestAnimationFrame(() => {
+      if (stageScrollRef.current) {
+        stageScrollRef.current.scrollTop = stageScrollRef.current.scrollHeight;
+      }
+    });
+  };
+
+  const sendMainTurn = async (
+    text: string,
+    action: StreamAction = "chat",
+    extraSnippets?: string[],
+    overrideActiveItemId?: string | null,
+    thinkingDraftOverride?: string,
+    overrideAttachments?: ImageAttachment[]
+  ) => {
+    if (!study || isStreaming) return;
+    const trimmed = text.trim();
+    const usedAttachments = overrideAttachments ?? (action === "chat" ? pendingAttachments : []);
+    if (!trimmed && usedAttachments.length === 0 && action === "chat") return;
+
+    const usedSnippets = extraSnippets ?? selectedSnippets;
+    const resolvedItemId =
+      overrideActiveItemId !== undefined ? overrideActiveItemId : activeItem?.id ?? null;
+    const isAutoStart = action === "start_session" && !trimmed;
+    const thinkingValue = thinkingDraftOverride?.trim() || undefined;
+    const userMsg: ChatMessage | null = isAutoStart
+      ? null
+      : {
+          id: `local-u-${Date.now()}`,
+          role: "user",
+          content:
+            trimmed ||
+            (usedAttachments.length > 0
+              ? "Analise a imagem anexada."
+              : action === "nudge"
+              ? "Só uma dica"
+              : "Me explica direto"),
+          thinking_draft: thinkingValue,
+          snippets: usedSnippets,
+          attachments: usedAttachments,
+          provider: activeProvider,
+          model: activeModel,
+          effort: activeEffort,
+          created_at: new Date().toISOString(),
+        };
+
+    if (userMsg) {
+      setMessages((prev) => [...prev, userMsg]);
+    }
+    if (action === "chat") {
+      setInputMsg("");
+      setPendingAttachments([]);
+    }
+    setIsStreaming(true);
+    setStreamingText("");
+    scrollToBottom();
+
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+
+    let accumulated = "";
+    let finalized = false;
+    const commitPartialMain = (idPrefix: string) => {
+      if (finalized || !accumulated.trim()) return;
+      finalized = true;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `${idPrefix}-${Date.now()}`,
+          role: "assistant",
+          content: accumulated,
+          provider: activeProvider,
+          model: activeModel,
+          effort: activeEffort,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+      setStreamingText("");
+    };
+
+    try {
+      await streamChat(
+        study.slug,
+        "default",
+        {
+          message: userMsg?.content ?? "",
+          thinking_draft: userMsg?.thinking_draft ?? "",
+          snippet_ids: usedSnippets,
+          attachment_ids: usedAttachments.map((a) => a.id),
+          provider: activeProvider,
+          model: activeModel,
+          effort: activeEffort,
+          active_item_id: resolvedItemId,
+          active_subitem_id: study.active_subitem_id ?? null,
+          active_file: activeFile,
+          action,
+        },
+        {
+          onToken: (tok) => {
+            accumulated += tok;
+            setStreamingText(accumulated);
+            scrollToBottom();
+          },
+          onStage: (st) => {
+            setAiStage(st);
+          },
+          onDone: (payload) => {
+            const finalText = payload.full_text || accumulated;
+            if (payload.ai_stage) setAiStage(payload.ai_stage);
+            if (!finalized && finalText) {
+              finalized = true;
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: payload.message_id || `local-a-${Date.now()}`,
+                  role: "assistant",
+                  content: finalText,
+                  provider: activeProvider,
+                  model: activeModel,
+                  effort: activeEffort,
+                  created_at: new Date().toISOString(),
+                },
+              ]);
+            }
+            setStreamingText("");
+            void refreshStudyManifest(study.slug);
+            void getReviewQueue(study.slug)
+              .then(setReviewQueue)
+              .catch(() => {});
+            setRefreshKey((k) => k + 1);
+          },
+          onError: (errMsg) => {
+            commitPartialMain("local-err");
+            onToast(errMsg);
+          },
+        },
+        controller.signal
+      );
+    } catch (err) {
+      if ((err as Error).name === "AbortError") {
+        commitPartialMain("local-abort");
+        onToast("Geração interrompida");
+      } else {
+        commitPartialMain("local-err");
+        onToast(err instanceof Error ? err.message : "Erro ao enviar mensagem");
+      }
+    } finally {
+      setIsStreaming(false);
+      setStreamingText("");
+      chatAbortRef.current = null;
+    }
+  };
+
+  const handleStopStream = () => {
+    chatAbortRef.current?.abort();
+  };
+
+  // Auto-inicia sondagem e proposta de roadmap quando abre estudo novo sem roadmap definido
+  useEffect(() => {
+    if (
+      !loading &&
+      study &&
+      !isStreaming &&
+      messages.length === 0 &&
+      study.roadmap_items.length === 0 &&
+      !autoStartedRef.current
+    ) {
+      autoStartedRef.current = true;
+      void sendMainTurn("", "start_session", []);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, study, messages.length]);
+
+  const handleApproveRoadmapProposal = async (markdownList: string) => {
+    if (!study) return;
+    const fullMd = `# Roadmap — ${study.title}\n\n${markdownList.trim()}\n`;
+    try {
+      const updated = await saveRoadmapMd(study.slug, fullMd);
+      setStudy(updated);
+      setRoadmapDraft(updated.roadmap_md);
+      onToast(`Roadmap aprovado (${updated.roadmap_items.length} passos aplicados)`);
+      const firstItem = updated.roadmap_items[0];
+      const firstLabel = firstItem ? firstItem.title : "passo 01";
+      await sendMainTurn(
+        `Roadmap aprovado e aplicado! Pode começar pelo primeiro passo: ${firstLabel}.`,
+        "chat",
+        [],
+        firstItem?.id ?? null
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao aplicar roadmap");
+    }
+  };
+
+  const composerLooksLikeCode =
+    inputMsg.includes("\n") &&
+    /[{};]|^\s*(fn |def |class |function |const |let |import |SELECT )/m.test(inputMsg);
+
+  const inferredStudyLang = useMemo(() => {
+    const hay = `${study?.slug ?? ""} ${study?.title ?? ""}`.toLowerCase();
+    if (/\brust\b|cargo/.test(hay)) return "rust";
+    if (/\bpython\b|\bpy\b|fastapi|django|pytorch/.test(hay)) return "python";
+    if (/\btypescript\b|\bts\b|\breact\b|\bnext/.test(hay)) return "typescript";
+    if (/\bjavascript\b|\bnode\b|\bjs\b/.test(hay)) return "javascript";
+    if (/\bsql\b|postgres|sqlite/.test(hay)) return "sql";
+    if (/\bgolang\b|\bgo\b/.test(hay)) return "go";
+    return "rust";
+  }, [study?.slug, study?.title]);
+
+  useEffect(() => {
+    setComposerCodeLang(inferredStudyLang);
+  }, [inferredStudyLang]);
+
+  const formatUserContentForDisplay = (raw: string): { isRich: boolean; markdown: string } => {
+    if (raw.includes("```")) {
+      return { isRich: true, markdown: raw };
+    }
+    const lines = raw.trim().split("\n");
+    const looksRawCode =
+      lines.length >= 2 &&
+      /[{};]|^\s*(fn |pub fn |def |class |function |const |let |import |SELECT |impl |struct )/m.test(raw);
+    if (looksRawCode) {
+      return { isRich: true, markdown: `\`\`\`${inferredStudyLang}\n${raw.trim()}\n\`\`\`` };
+    }
+    return { isRich: false, markdown: raw };
+  };
+
+  const handleAttachFiles = async (files: FileList | File[]) => {
+    if (!study) return;
+    const imgFiles = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (imgFiles.length === 0) return;
+    const roomLeft = Math.max(0, 4 - pendingAttachments.length);
+    if (roomLeft === 0) {
+      onToast("Máximo de 4 imagens por mensagem.");
+      return;
+    }
+    setUploadingImage(true);
+    try {
+      const uploaded: ImageAttachment[] = [];
+      for (const f of imgFiles.slice(0, roomLeft)) {
+        const saved = await uploadAttachment(study.slug, f);
+        uploaded.push(saved);
+      }
+      if (uploaded.length > 0) {
+        setPendingAttachments((prev) => [...prev, ...uploaded]);
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao anexar imagem");
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleSendComposerCode = () => {
+    const trimmed = inputMsg.trim();
+    if (!trimmed || isStreaming) return;
+    const payload = trimmed.startsWith("```")
+      ? trimmed
+      : `\`\`\`${composerCodeLang}\n${trimmed}\n\`\`\``;
+    void sendMainTurn(payload, "chat");
+  };
+
+  useEffect(() => {
+    const el = composerInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const maxHeight = Math.min(Math.floor(window.innerHeight * 0.42), 320);
+    el.style.height = `${Math.min(el.scrollHeight, maxHeight)}px`;
+  }, [inputMsg, centerView, composerCodeMode]);
+
+  const handleAdjustRoadmapProposal = () => {
+    setInputMsg("Quero ajustar o roadmap: ");
+    composerInputRef.current?.focus();
+  };
+
+  const handleSubmitTask = async (payload: TaskSubmitPayload) => {
+    if (!study) return;
+    await createAttempt(study.slug, {
+      item_id: activeItem?.id ?? null,
+      subitem_id: study.active_subitem_id ?? null,
+      task_id: payload.taskId,
+      task_kind: payload.taskKind,
+      prompt_summary: payload.prompt.slice(0, 240),
+      response_text: payload.responseText,
+      thinking_draft: payload.thinkingDraft ?? "",
+      revision_number: payload.revisionNumber,
+      hints_used: payload.hintsUsed,
+      outcome: "pending",
+      runner_passed: payload.runnerPassed ?? null,
+      confidence: payload.confidence ?? null,
+    }).catch(() => {});
+
+    const lines: string[] = [
+      `[Tentativa ${payload.taskKind} · ${payload.title || payload.taskId} · v${payload.revisionNumber}]`,
+    ];
+    if (payload.hintsUsed > 0) {
+      lines.push(`Dicas usadas: ${payload.hintsUsed}`);
+    }
+    if (payload.confidence !== undefined) {
+      lines.push(`Confiança declarada: ${payload.confidence}/5`);
+    }
+    if (payload.runnerPassed !== undefined) {
+      lines.push(`Runner local: ${payload.runnerPassed ? "PASSOU" : "FALHOU"}`);
+    }
+    if (payload.runnerOutput) {
+      lines.push(`Saída do runner:\n\`\`\`\n${payload.runnerOutput.slice(0, 1200)}\n\`\`\``);
+    }
+    const langTag = payload.language ? payload.language.trim() : "";
+    lines.push(`Resposta:\n\`\`\`${langTag}\n${payload.responseText}\n\`\`\``);
+    lines.push(
+      "Avalie minha tentativa usando :::eval (se ainda houver erro, dê pista acionável sem entregar a solução pronta)."
+    );
+    await sendMainTurn(
+      lines.join("\n"),
+      "chat",
+      undefined,
+      undefined,
+      payload.thinkingDraft
+    );
+  };
+
+  const handleStartReview = async (item: ReviewItem) => {
+    if (!study || isStreaming) return;
+    setExpandedSteps((prev) => ({ ...prev, [item.item_id]: true }));
+    try {
+      const updated = item.subitem_id
+        ? await patchRoadmapSubitem(study.slug, item.item_id, item.subitem_id, {
+            active: true,
+          })
+        : await updateRoadmapItem(study.slug, item.item_id, { active: true });
+      setStudy(updated);
+    } catch {
+      // prossegue com o item_id mesmo se o foco falhar
+    }
+    setCenterView("chat");
+    const reasonSuffix = item.reason ? ` (${item.reason})` : "";
+    await sendMainTurn(
+      `Quero praticar uma revisão espaçada do conceito "${item.title}"${reasonSuffix}. Crie uma QUESTÃO ou VARIANTE NOVA (não repetida) sobre esse conceito para eu resolver agora, sem revelar dica inicial.`,
+      "chat",
+      undefined,
+      item.item_id
+    );
+  };
+
+  const handleSendSideChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!study || sideStreaming) return;
+    const trimmed = sideInput.trim();
+    if (!trimmed) return;
+
+    const sideProv = config?.fast_provider ?? activeProvider;
+    const sideMod = config?.fast_model ?? activeModel;
+
+    const userBubble: SideMessage = {
+      id: `side-u-${Date.now()}`,
+      role: "user",
+      content: trimmed,
+      created_at: new Date().toISOString(),
+    };
+    setSideMessages((prev) => [...prev, userBubble]);
+    setSideInput("");
+    setSideStreaming(true);
+    setSideStreamText("");
+
+    const controller = new AbortController();
+    sideAbortRef.current = controller;
+
+    let accumulated = "";
+    let sideFinalized = false;
+    const commitPartialSide = (idPrefix: string) => {
+      if (sideFinalized || !accumulated.trim()) return;
+      sideFinalized = true;
+      setSideMessages((prev) => [
+        ...prev,
+        {
+          id: `${idPrefix}-${Date.now()}`,
+          role: "assistant",
+          content: accumulated,
+          provider: sideProv,
+          model: sideMod,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+      setSideStreamText("");
+    };
+
+    try {
+      await streamSideChat(
+        study.slug,
+        "default",
+        {
+          message: trimmed,
+          provider: sideProv,
+          model: sideMod,
+          effort: "low",
+          quoted_context: activeItem ? `${activeItem.title}` : "",
+        },
+        {
+          onToken: (tok) => {
+            accumulated += tok;
+            setSideStreamText(accumulated);
+          },
+          onDone: (payload) => {
+            const finalText = payload.full_text || accumulated;
+            if (!sideFinalized && finalText) {
+              sideFinalized = true;
+              setSideMessages((prev) => [
+                ...prev,
+                {
+                  id: payload.message_id || `side-a-${Date.now()}`,
+                  role: "assistant",
+                  content: finalText,
+                  provider: sideProv,
+                  model: sideMod,
+                  created_at: new Date().toISOString(),
+                },
+              ]);
+            }
+            setSideStreamText("");
+          },
+          onError: (errMsg) => {
+            commitPartialSide("side-err");
+            onToast(errMsg);
+          },
+        },
+        controller.signal
+      );
+    } catch (err) {
+      if ((err as Error).name === "AbortError") {
+        commitPartialSide("side-abort");
+      } else {
+        commitPartialSide("side-err");
+        onToast(err instanceof Error ? err.message : "Erro no side-chat");
+      }
+    } finally {
+      setSideStreaming(false);
+      setSideStreamText("");
+      sideAbortRef.current = null;
+    }
+  };
+
+  const handleCycleStatus = async (item: RoadmapItem) => {
+    if (!study) return;
+    const nextStatus =
+      STATUS_ORDER[(STATUS_ORDER.indexOf(item.status) + 1) % STATUS_ORDER.length];
+    try {
+      const updated = await updateRoadmapItem(study.slug, item.id, {
+        status: nextStatus,
+      });
+      setStudy(updated);
+      setRefreshKey((k) => k + 1);
+      onToast(`${item.title} → ${STATUS_LABEL[nextStatus]}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao atualizar status");
+    }
+  };
+
+  const handleSelectItem = async (item: RoadmapItem) => {
+    if (!study) return;
+    setExpandedSteps((prev) => ({ ...prev, [item.id]: true }));
+    try {
+      const updated = await updateRoadmapItem(study.slug, item.id, { active: true });
+      setStudy(updated);
+      setActiveFile(item.files[0] ?? null);
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao selecionar tópico");
+    }
+  };
+
+  const handleSelectSubitem = async (itemId: string, subitemId: string) => {
+    if (!study) return;
+    setExpandedSteps((prev) => ({ ...prev, [itemId]: true }));
+    try {
+      const updated = await patchRoadmapSubitem(study.slug, itemId, subitemId, {
+        active: true,
+      });
+      setStudy(updated);
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao focar subtópico");
+    }
+  };
+
+  const handleCycleSubitemStatus = async (itemId: string, subitem: RoadmapSubitem) => {
+    if (!study) return;
+    const nextStatus =
+      STATUS_ORDER[(STATUS_ORDER.indexOf(subitem.status) + 1) % STATUS_ORDER.length];
+    try {
+      const updated = await patchRoadmapSubitem(study.slug, itemId, subitem.id, {
+        status: nextStatus,
+      });
+      setStudy(updated);
+      setRefreshKey((k) => k + 1);
+      onToast(`${subitem.title} → ${STATUS_LABEL[nextStatus]}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao atualizar subtópico");
+    }
+  };
+
+  const handleCreateSubguide = async (itemId: string) => {
+    if (!study || generatingSubguideFor) return;
+    setGeneratingSubguideFor(itemId);
+    try {
+      const updated = await createStepSubguide(study.slug, itemId, {
+        generate_with_ai: true,
+        provider: activeProvider,
+        model: activeModel,
+        effort: activeEffort,
+      });
+      setStudy(updated);
+      setExpandedSteps((prev) => ({ ...prev, [itemId]: true }));
+      setRefreshKey((k) => k + 1);
+      onToast("Guia de subtópicos criado");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao criar guia de subtópicos");
+    } finally {
+      setGeneratingSubguideFor(null);
+    }
+  };
+
+  const handleSaveRoadmap = async () => {
+    if (!study) return;
+    try {
+      const updated = await saveRoadmapMd(study.slug, roadmapDraft);
+      setStudy(updated);
+      setEditingRoadmap(false);
+      onToast("roadmap.md salvo");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao salvar roadmap.md");
+    }
+  };
+
+  const handleOpenSourceFile = async (filePath: string) => {
+    if (!study) return;
+    setActiveFile(filePath);
+    try {
+      const res = await readSourceFile(study.slug, filePath);
+      setFileModal(res);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao ler arquivo");
+    }
+  };
+
+  const refreshStudyManifest = async (slugToRefresh: string) => {
+    try {
+      const fresh = await getStudy(slugToRefresh);
+      setStudy(fresh);
+    } catch {
+      // mantém estado atual se a atualização silenciosa falhar
+    }
+  };
+
+  const handleSaveMemory = async () => {
+    if (!study) return;
+    setSavingMemory(true);
+    setMemorySaveState("saving");
+    try {
+      const res = await saveMemoryMd(study.slug, memoryDraft);
+      setMemoryDraft(res.memory_md);
+      setMemorySaveState("saved");
+      void refreshStudyManifest(study.slug);
+      onToast("memory.md salvo");
+    } catch (err) {
+      setMemorySaveState("dirty");
+      onToast(err instanceof Error ? err.message : "Erro ao salvar memória");
+    } finally {
+      setSavingMemory(false);
+    }
+  };
+
+  const handleObserveMemory = async () => {
+    if (!study) return;
+    setObservingMemory(true);
+    try {
+      const res = await observeMemory(study.slug);
+      setMemoryDraft(res.memory_md);
+      setMemorySaveState("saved");
+      setNotesDraft(res.notes_md);
+      setNotesSaveState("saved");
+      void refreshStudyManifest(study.slug);
+      setRefreshKey((k) => k + 1);
+      onToast(`Memória atualizada (${res.observations_added} observações)`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao atualizar memória");
+    } finally {
+      setObservingMemory(false);
+    }
+  };
+
+  const handleSaveNotes = async () => {
+    if (!study) return;
+    setSavingNotes(true);
+    setNotesSaveState("saving");
+    try {
+      const res = await saveNotesMd(study.slug, notesDraft);
+      setNotesDraft(res.notes_md);
+      setNotesSaveState("saved");
+      void refreshStudyManifest(study.slug);
+      onToast("notes.md salvo");
+    } catch (err) {
+      setNotesSaveState("dirty");
+      onToast(err instanceof Error ? err.message : "Erro ao salvar notas");
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
+  const handleSyncObsidian = async () => {
+    if (!study) return;
+    setSyncingObsidian(true);
+    try {
+      const res = await syncObsidian(study.slug);
+      if (res.synced) {
+        onToast(`Sincronizado com Obsidian (${res.files?.length ?? 0} arquivos)`);
+      } else {
+        onToast("Configure o caminho do Vault Obsidian nas Configurações do Hub");
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao sincronizar Obsidian");
+    } finally {
+      setSyncingObsidian(false);
+    }
+  };
+
+  const handleUpdateConfig = async (patch: Partial<TutorConfig>) => {
+    if (!config) return;
+    const next = { ...config, ...patch };
+    setConfig(next);
+    try {
+      const saved = await saveConfig(next);
+      setConfig(saved);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao salvar perfil");
+    }
+  };
+
+  const handleOpenPromptPreview = async () => {
+    if (!study) return;
+    setPromptOpen(true);
+    setLoadingPrompt(true);
+    try {
+      const res = await previewPrompt({
+        study_slug: study.slug,
+        active_item_id: activeItem?.id ?? null,
+        active_subitem_id: study.active_subitem_id ?? null,
+        active_file: activeFile,
+        snippet_ids: selectedSnippets,
+        config_override: config,
+        user_message: inputMsg || "Me explica o próximo conceito",
+        thinking_draft: "",
+      });
+      setPromptPreview(res);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao gerar prévia do prompt");
+    } finally {
+      setLoadingPrompt(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="study-shell" style={{ padding: 48 }}>
+        <p className="hint">Carregando sala de estudo…</p>
+      </div>
+    );
+  }
+
+  if (loadError || !study) {
+    return (
+      <div className="study-shell" style={{ padding: 48 }}>
+        <p style={{ color: "var(--err)", marginBottom: 16 }}>
+          {loadError ?? "Estudo não encontrado."}
+        </p>
+        <button className="btn" type="button" onClick={onBackToHub}>
+          Voltar ao Hub
+        </button>
+      </div>
+    );
+  }
+
+  const roomClasses = [
+    "room",
+    leftCollapsed ? "l-off" : "",
+    rightCollapsed ? "r-off" : "",
+    draggingSide ? "dragging" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const obsidianConfigured = Boolean(config?.obsidian_vault_path?.trim());
+
+  // Composer Precision Dark: alternador segmentado + snippets na faixa de controle.
+  const segBtnStyle = (on: boolean): React.CSSProperties =>
+    on ? { background: "var(--s3, #222934)", color: "var(--ac, #c8f25b)" } : {};
+
+  const composerModeSeg = (
+    <div
+      className="seg"
+      role="group"
+      aria-label="Modo do composer"
+      style={{
+        background: "var(--bg, #0a0c0f)",
+        borderColor: "var(--line, #252b35)",
+        borderRadius: 10,
+        flex: "none",
+      }}
+    >
+      <button
+        type="button"
+        aria-pressed={!composerCodeMode}
+        style={segBtnStyle(!composerCodeMode)}
+        onClick={() => setComposerCodeMode(false)}
+      >
+        Texto
+      </button>
+      <button
+        type="button"
+        aria-pressed={composerCodeMode}
+        title="Abrir editor IDE com syntax highlighting e lint"
+        style={{ fontFamily: MONO_FONT, ...segBtnStyle(composerCodeMode) }}
+        onClick={() => setComposerCodeMode(true)}
+      >
+        &lt;/&gt; Código
+      </button>
+      <button
+        type="button"
+        disabled={uploadingImage || isStreaming}
+        title="Anexar imagem (ou cole com Ctrl+V)"
+        style={segBtnStyle(pendingAttachments.length > 0)}
+        onClick={() => imageInputRef.current?.click()}
+      >
+        {uploadingImage
+          ? "…"
+          : pendingAttachments.length > 0
+          ? `Imagem (${pendingAttachments.length})`
+          : "Imagem"}
+      </button>
+    </div>
+  );
+
+  const composerSnippets =
+    activeSnippets.length > 0 ? (
+      <div
+        className="snips"
+        role="group"
+        aria-label="Prompt Snippets"
+        style={{ flex: "1 1 160px", minWidth: 0 }}
+      >
+        {activeSnippets.map((snip) => {
+          const active = selectedSnippets.includes(snip.id);
+          return (
+            <button
+              key={snip.id}
+              type="button"
+              className="snip mod"
+              aria-pressed={active}
+              style={{
+                fontFamily: MONO_FONT,
+                borderRadius: 8,
+                borderColor: active ? "var(--ac, #c8f25b)" : undefined,
+                color: active ? "var(--ac, #c8f25b)" : undefined,
+              }}
+              onClick={() =>
+                setSelectedSnippets((prev) =>
+                  prev.includes(snip.id)
+                    ? prev.filter((id) => id !== snip.id)
+                    : [...prev, snip.id]
+                )
+              }
+            >
+              {snip.label}
+            </button>
+          );
+        })}
+      </div>
+    ) : null;
+
+  const composerFootStyle: React.CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    flexWrap: "wrap",
+  };
+
+  return (
+    <div className="study-shell">
+      <header className="topbar">
+        <button
+          type="button"
+          className="brand-link"
+          aria-label="Voltar ao Hub"
+          title="Voltar ao Hub"
+          onClick={onBackToHub}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            background: "none",
+            border: 0,
+            padding: 0,
+            cursor: "pointer",
+            color: "inherit",
+            flex: "none",
+          }}
+        >
+          <EstudosHubLogo size="sm" />
+        </button>
+        <nav
+          className="crumbs"
+          aria-label="Navegação"
+          style={{
+            paddingLeft: 14,
+            borderLeft: "1px solid var(--line, #252b35)",
+            minHeight: 24,
+          }}
+        >
+          <button type="button" onClick={onBackToHub}>
+            Hub
+          </button>
+          <span className="sep">/</span>
+          <span className="mono" style={{ fontSize: 12 }}>
+            {study.slug}
+          </span>
+          {activeItem && (
+            <>
+              <span className="sep">/</span>
+              <b>{activeItem.title}</b>
+            </>
+          )}
+        </nav>
+
+        <span
+          className="stage-ind"
+          role="status"
+          aria-live="polite"
+          title="Estágio conduzido automaticamente pelo tutor"
+        >
+          <i
+            aria-hidden="true"
+            style={{ background: STAGE_COLOR[aiStage] ?? "var(--mu, #8d96a3)" }}
+          />
+          Tutor: <b style={{ color: STAGE_COLOR[aiStage] ?? undefined }}>{STAGE_LABEL[aiStage] ?? aiStage}</b>
+        </span>
+
+        <div className="divider" aria-hidden="true" />
+
+        <div className="tb-group">
+          <button
+            className="btn"
+            type="button"
+            onClick={() => setSummaryOpen(true)}
+          >
+            Resumo
+          </button>
+          <button
+            className="btn"
+            type="button"
+            onClick={() => setProfileOpen(true)}
+          >
+            Perfil do Tutor
+          </button>
+          <button
+            className="btn"
+            type="button"
+            onClick={() => void handleOpenPromptPreview()}
+          >
+            Ver Prompt Final
+          </button>
+          <button
+            className="btn"
+            type="button"
+            disabled={syncingObsidian || !obsidianConfigured}
+            title={
+              obsidianConfigured
+                ? "Exportar roadmap, memória e notas para o Obsidian"
+                : "Configure o Vault Obsidian nas Configurações do Hub"
+            }
+            onClick={() => void handleSyncObsidian()}
+          >
+            {syncingObsidian ? "Sincronizando…" : "Sync Obsidian"}
+          </button>
+        </div>
+      </header>
+
+      {(() => {
+        const dueCount = reviewQueue?.due_count ?? study.due_reviews_count ?? 0;
+        if (dueCount <= 0) return null;
+        const firstDue =
+          reviewQueue?.items.find(
+            (it) => !it.due_at || Date.parse(it.due_at) <= Date.now()
+          ) ?? reviewQueue?.items[0];
+        return (
+          <div className="review-banner" role="status" aria-live="polite">
+            <span className="review-banner-text">
+              <strong className="mono">{dueCount}</strong>{" "}
+              {dueCount === 1 ? "revisão pronta" : "revisões prontas"} na fila espaçada
+            </span>
+            <div className="review-banner-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  setRightCollapsed(false);
+                  setRightTab("reviews");
+                }}
+              >
+                Ver fila
+              </button>
+              {firstDue && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={isStreaming}
+                  onClick={() => void handleStartReview(firstDue)}
+                >
+                  Revisar agora
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      <div
+        ref={roomRef}
+        className={roomClasses}
+        style={
+          {
+            "--lw": `${cols.l}px`,
+            "--rw": `${cols.r}px`,
+          } as React.CSSProperties
+        }
+      >
+        {/* ESQUERDA: Roadmap & Arquivos */}
+        <aside className="col col-left" aria-label="Roadmap e fontes">
+          <div className="col-head">
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+              <span className="eyebrow">Roadmap & Fontes</span>
+              {!leftCollapsed && (
+                <span
+                  className="hint mono"
+                  style={{ fontSize: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                >
+                  {!study.roadmap_origin || study.roadmap_origin === "disk_scan"
+                    ? "Pastas do repo · sem IA"
+                    : study.roadmap_origin === "awaiting_plan"
+                    ? "Aguardando aprovação no chat"
+                    : study.roadmap_origin === "approved"
+                    ? "Roadmap aprovado"
+                    : study.roadmap_origin === "template"
+                    ? "Esqueleto · sem IA"
+                    : study.roadmap_origin.startsWith("ai:")
+                    ? `Via ${study.roadmap_origin.slice(3)}`
+                    : study.roadmap_origin}
+                </span>
+              )}
+            </div>
+            <div style={{ display: "flex", gap: 4 }}>
+              {!leftCollapsed && (
+                <button
+                  className="btn btn-ghost"
+                  type="button"
+                  style={{ minHeight: 28, padding: "0 8px", fontSize: 11 }}
+                  onClick={() => {
+                    setRoadmapDraft(study.roadmap_md);
+                    setEditingRoadmap((v) => !v);
+                  }}
+                >
+                  {editingRoadmap ? "Lista" : "Editar .md"}
+                </button>
+              )}
+              <button
+                className="btn btn-ghost btn-icon flip"
+                type="button"
+                aria-label={leftCollapsed ? "Expandir roadmap" : "Recolher roadmap"}
+                aria-expanded={!leftCollapsed}
+                onClick={() => setLeftCollapsed((v) => !v)}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="m15 6-6 6 6 6" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <span className="rail-hint">Roadmap</span>
+
+          <div className="col-body">
+            {editingRoadmap ? (
+              <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+                <textarea
+                  className="textarea mono"
+                  rows={16}
+                  style={{ fontSize: 12 }}
+                  value={roadmapDraft}
+                  onChange={(e) => setRoadmapDraft(e.target.value)}
+                />
+                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    onClick={() => setEditingRoadmap(false)}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    onClick={() => void handleSaveRoadmap()}
+                  >
+                    Salvar roadmap.md
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {study.roadmap_items.length === 0 ? (
+                  <div style={{ padding: "16px 8px", display: "flex", flexDirection: "column", gap: 10 }}>
+                    <p className="hint" style={{ margin: 0, fontSize: 12, lineHeight: 1.55 }}>
+                      Nenhum passo fixado ainda. A IA vai te sondar no chat e propor o guia para você
+                      aprovar ou ajustar.
+                    </p>
+                    {!isStreaming && (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ fontSize: 12, minHeight: 32 }}
+                        onClick={() => void sendMainTurn("", "start_session", [])}
+                      >
+                        Pedir proposta de guia agora
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    {study.roadmap_items.map((item, idx) => {
+                      const isActive = item.id === activeItem?.id;
+                      const isExpanded = expandedSteps[item.id] ?? isActive;
+                      const subitems = item.subitems ?? [];
+                      const masteredCount = subitems.filter((s) => s.status === "mastered").length;
+                      return (
+                        <div
+                          key={item.id}
+                          className={`phase ${isActive ? "open" : ""}`}
+                          style={
+                            isActive
+                              ? { boxShadow: "inset 2px 0 0 var(--ac, #c8f25b)" }
+                              : undefined
+                          }
+                        >
+                          <div
+                            className="ph-row-v2"
+                            style={
+                              subitems.length > 0
+                                ? { gridTemplateColumns: "16px 22px minmax(0, 1fr) auto auto auto" }
+                                : undefined
+                            }
+                          >
+                            <button
+                              type="button"
+                              className="ph-chev"
+                              aria-label={isExpanded ? "Recolher subtópicos" : "Expandir subtópicos"}
+                              aria-expanded={isExpanded}
+                              onClick={() =>
+                                setExpandedSteps((prev) => ({
+                                  ...prev,
+                                  [item.id]: !isExpanded,
+                                }))
+                              }
+                            >
+                              {isExpanded ? "▾" : "▸"}
+                            </button>
+                            <span
+                              className="n"
+                              style={{
+                                fontVariantNumeric: "tabular-nums",
+                                color: isActive ? "var(--ac, #c8f25b)" : undefined,
+                              }}
+                            >
+                              {String(idx + 1).padStart(2, "0")}
+                            </span>
+                            <button
+                              type="button"
+                              className="ph-name"
+                              onClick={() => void handleSelectItem(item)}
+                            >
+                              {item.title}
+                            </button>
+                            {subitems.length > 0 && (
+                              <span
+                                className="mono"
+                                title={`${masteredCount} de ${subitems.length} subtópicos dominados`}
+                                style={{
+                                  fontSize: 11,
+                                  color: "var(--mu, #8d96a3)",
+                                  fontVariantNumeric: "tabular-nums",
+                                }}
+                              >
+                                {masteredCount}/{subitems.length}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="nb-icon-btn"
+                              title={`Abrir Caderno do Passo ${String(idx + 1).padStart(2, "0")}`}
+                              aria-label={`Abrir Caderno de ${item.title}`}
+                              onClick={() => {
+                                void handleSelectItem(item);
+                                setCenterView("notebook");
+                              }}
+                            >
+                              <svg
+                                width="13"
+                                height="13"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                aria-hidden="true"
+                              >
+                                <path d="M4 19V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2Z" />
+                                <path d="M8 7h6M8 11h6" />
+                              </svg>
+                            </button>
+                            <button
+                              type="button"
+                              className="pill"
+                              data-s={item.status}
+                              style={statusPillStyle(item.status)}
+                              title="Clique para alterar o status"
+                              onClick={() => void handleCycleStatus(item)}
+                            >
+                              {STATUS_LABEL[item.status]}
+                            </button>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="subitems-tree">
+                              {subitems.length > 0 ? (
+                                subitems.map((sub, subIdx) => {
+                                  const isSubActive = sub.id === study.active_subitem_id;
+                                  return (
+                                    <div
+                                      key={sub.id}
+                                      className={`subitem-row ${isSubActive ? "active" : ""}`}
+                                      style={
+                                        isSubActive
+                                          ? {
+                                              borderColor: "var(--ac, #c8f25b)",
+                                              background: "var(--s2, #1a1f27)",
+                                            }
+                                          : undefined
+                                      }
+                                    >
+                                      <button
+                                        type="button"
+                                        className="subitem-dot"
+                                        data-s={sub.status}
+                                        style={
+                                          sub.status === "not_seen"
+                                            ? undefined
+                                            : {
+                                                borderColor: STATUS_COLOR[sub.status],
+                                                background: STATUS_COLOR[sub.status],
+                                              }
+                                        }
+                                        title={`Status: ${STATUS_LABEL[sub.status]} (clique para alterar)`}
+                                        aria-label={`Alterar status de ${sub.title}`}
+                                        onClick={() => void handleCycleSubitemStatus(item.id, sub)}
+                                      />
+                                      <span
+                                        className="mono"
+                                        aria-hidden="true"
+                                        style={{
+                                          fontSize: 10.5,
+                                          color: isSubActive
+                                            ? "var(--ac, #c8f25b)"
+                                            : "var(--dim, #7a8390)",
+                                          fontVariantNumeric: "tabular-nums",
+                                          flex: "none",
+                                        }}
+                                      >
+                                        {idx + 1}.{subIdx + 1}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        className="subitem-title"
+                                        title={sub.title}
+                                        onClick={() => void handleSelectSubitem(item.id, sub.id)}
+                                      >
+                                        {sub.title}
+                                      </button>
+                                    </div>
+                                  );
+                                })
+                              ) : isActive ? (
+                                <button
+                                  type="button"
+                                  className="subguide-create-btn"
+                                  disabled={generatingSubguideFor === item.id}
+                                  onClick={() => void handleCreateSubguide(item.id)}
+                                >
+                                  {generatingSubguideFor === item.id
+                                    ? "Gerando guia…"
+                                    : "+ Criar guia de subtópicos"}
+                                </button>
+                              ) : null}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {activeItem && activeItem.files.length > 0 && (
+                  <div className="files">
+                    <div className="eyebrow">Arquivos da fase · read-only</div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      {activeItem.files.map((fp) => (
+                        <button
+                          key={fp}
+                          type="button"
+                          className={`file ${activeFile === fp ? "in-ctx" : ""}`}
+                          onClick={() => void handleOpenSourceFile(fp)}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            aria-hidden="true"
+                          >
+                            <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
+                            <path d="M14 3v6h6" />
+                          </svg>
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {fp}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </aside>
+
+        {/* SPLITTER ESQUERDO */}
+        <div
+          className={`split split-l ${draggingSide === "l" ? "active" : ""}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Redimensionar roadmap (duplo-clique restaura)"
+          aria-valuemin={MIN_COL}
+          aria-valuemax={MAX_COL}
+          aria-valuenow={cols.l}
+          aria-disabled={leftCollapsed}
+          tabIndex={0}
+          onPointerDown={(e) => {
+            if (leftCollapsed) return;
+            e.preventDefault();
+            setDraggingSide("l");
+          }}
+          onDoubleClick={() => setCols((prev) => ({ ...prev, l: DEF_COLS.l }))}
+        />
+
+        {/* CENTRO: Conversa, Caderno do Passo & Mapa/Grafo */}
+        <main className="center">
+          <div className="center-tabs">
+            <div className="seg" role="tablist" aria-label="Vista central">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={centerView === "chat"}
+                aria-pressed={centerView === "chat"}
+                onClick={() => setCenterView("chat")}
+              >
+                Aula (Chat)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={centerView === "notebook"}
+                aria-pressed={centerView === "notebook"}
+                onClick={() => setCenterView("notebook")}
+              >
+                Caderno do Passo
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={centerView === "graph"}
+                aria-pressed={centerView === "graph"}
+                onClick={() => setCenterView("graph")}
+              >
+                Mapa / Grafo
+              </button>
+            </div>
+            {study.data_dir && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ minHeight: 26, padding: "0 8px", fontSize: 11 }}
+                title={study.data_dir}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(study.data_dir ?? "");
+                  onToast("Pasta do estudo copiada");
+                }}
+              >
+                Copiar pasta do estudo
+              </button>
+            )}
+          </div>
+
+          <div className="stage" ref={stageScrollRef}>
+            {centerView === "notebook" ? (
+              <StepNotebookPanel
+                slug={study.slug}
+                itemId={activeItem?.id ?? null}
+                refreshKey={refreshKey}
+                onToast={onToast}
+              />
+            ) : centerView === "graph" ? (
+              <KnowledgeGraphPanel
+                slug={study.slug}
+                activeItemId={activeItem?.id ?? null}
+                activeSubitemId={study.active_subitem_id ?? null}
+                refreshKey={refreshKey}
+                onSelectStep={(stepId) => {
+                  const found = study.roadmap_items.find((i) => i.id === stepId);
+                  if (found) void handleSelectItem(found);
+                  setCenterView("notebook");
+                }}
+                onSelectSubitem={(stepId, subitemId) => {
+                  void handleSelectSubitem(stepId, subitemId);
+                  setCenterView("chat");
+                }}
+                onToast={onToast}
+              />
+            ) : (
+            <div className="read">
+              <div className="stage-banner">
+                <div>
+                  <b>{activeItem ? activeItem.title : study.title}</b>
+                  <div className="steps">
+                    <span className={aiStage === "probing" ? "on" : ""}>
+                      1. Sondar
+                    </span>
+                    <span className={aiStage === "explaining" ? "on" : ""}>
+                      2. Explicar
+                    </span>
+                    <span className={aiStage === "practicing" ? "on" : ""}>
+                      3. Praticar
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {messages.length === 0 && !isStreaming && (
+                <div className="qa" style={{ padding: 24 }}>
+                  <p style={{ margin: "0 0 8px", fontWeight: 600 }}>
+                    Sessão pronta para começar
+                  </p>
+                  <p className="hint" style={{ margin: 0 }}>
+                    Envie uma mensagem abaixo (ou clique em um snippet) para iniciar a
+                    sondagem e a explicação do tópico ativo.
+                  </p>
+                </div>
+              )}
+
+              <div className="thread">
+                {messages.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`msg ${m.role === "user" ? "me" : ""}`}
+                  >
+                    <div className={`av ${m.role === "user" ? "me" : "ai"}`}>
+                      {m.role === "user" ? "EU" : "IA"}
+                    </div>
+                    <div>
+                      <div className="who">
+                        <span>{m.role === "user" ? "Você" : "Tutor"}</span>
+                        {m.model && (
+                          <span className="mono">
+                            · {m.model}
+                            {m.effort ? ` (${EFFORT_LABEL[m.effort] ?? m.effort})` : ""}
+                          </span>
+                        )}
+                      </div>
+
+                      {m.thinking_draft && (
+                        <details className="draft">
+                          <summary>Raciocínio / Rascunho</summary>
+                          <div>{m.thinking_draft}</div>
+                        </details>
+                      )}
+
+                      {m.role === "user" ? (
+                        <div>
+                          {m.attachments && m.attachments.length > 0 && (
+                            <div className="msg-attachments">
+                              {m.attachments.map((att) => (
+                                <a
+                                  key={att.id}
+                                  href={att.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title="Abrir imagem em tamanho original"
+                                >
+                                  <img
+                                    src={att.url}
+                                    alt={att.filename}
+                                    className="msg-attachment-img"
+                                  />
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                          {(() => {
+                            const display = formatUserContentForDisplay(m.content);
+                            return display.isRich ? (
+                              <MarkdownRenderer content={display.markdown} className="prose user-code-msg" />
+                            ) : (
+                              <div className="txt">{m.content}</div>
+                            );
+                          })()}
+                        </div>
+                      ) : (
+                        <TutorMessageBody
+                          content={m.content}
+                          disabled={isStreaming}
+                          researchMode={study.research_mode}
+                          sourcesCount={sourcesCount}
+                          runnerCapabilities={runnerCapabilities}
+                          onAnswerQuiz={(payload) => {
+                            void (async () => {
+                              await createAttempt(study.slug, {
+                                item_id: activeItem?.id ?? null,
+                                subitem_id: study.active_subitem_id ?? null,
+                                task_id: "",
+                                task_kind: "quiz",
+                                prompt_summary: payload.question.slice(0, 240),
+                                response_text: `${payload.selectedKey}: ${payload.selectedText}`,
+                                thinking_draft: payload.thinkingDraft ?? "",
+                                revision_number: 1,
+                                hints_used: 0,
+                                outcome: payload.isCorrect ? "correct" : "incorrect",
+                              }).catch(() => {});
+                              const statusLine = payload.isCorrect
+                                ? `Acertei o quiz (marquei ${payload.selectedKey}: ${payload.selectedText}).`
+                                : `Errei o quiz (marquei ${payload.selectedKey}: ${payload.selectedText}; a resposta correta era ${payload.correctKey}).`;
+                              await sendMainTurn(
+                                statusLine,
+                                "chat",
+                                undefined,
+                                undefined,
+                                payload.thinkingDraft
+                              );
+                            })();
+                          }}
+                          onSubmitCheckpoint={(ans, thinking) => {
+                            void (async () => {
+                              await createAttempt(study.slug, {
+                                item_id: activeItem?.id ?? null,
+                                subitem_id: study.active_subitem_id ?? null,
+                                task_id: "",
+                                task_kind: "checkpoint",
+                                prompt_summary: activeItem?.title ?? "",
+                                response_text: ans,
+                                thinking_draft: thinking ?? "",
+                                revision_number: 1,
+                                hints_used: 0,
+                                outcome: "pending",
+                              }).catch(() => {});
+                              await sendMainTurn(ans, "chat", undefined, undefined, thinking);
+                            })();
+                          }}
+                          onSubmitTask={(payload) => void handleSubmitTask(payload)}
+                          onRunCode={(payload) => runCodeSandbox(payload)}
+                          onRequestNudge={(ctx, thinking) =>
+                            void sendMainTurn(
+                              `Preciso de uma dica sobre: ${ctx}`,
+                              "nudge",
+                              undefined,
+                              undefined,
+                              thinking
+                            )
+                          }
+                          onSkipExplain={(ctx, thinking) =>
+                            void sendMainTurn(
+                              `Pular e explicar direto: ${ctx}`,
+                              "skip_explain",
+                              undefined,
+                              undefined,
+                              thinking
+                            )
+                          }
+                          onApproveRoadmap={handleApproveRoadmapProposal}
+                          onAdjustRoadmap={handleAdjustRoadmapProposal}
+                        />
+                      )}
+
+                      {m.snippets && m.snippets.length > 0 && (
+                        <div className="tags">
+                          {m.snippets.map((s) => (
+                            <span key={s}>{s}</span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+
+                {isStreaming && (
+                  <div className="msg">
+                    <div className="av ai">IA</div>
+                    <div>
+                      <div className="who">
+                        <span>Tutor</span>
+                        <span className="mono">· {activeModel}</span>
+                      </div>
+                      <TutorMessageBody
+                        content={streamingText}
+                        isStreaming
+                        disabled
+                        onSubmitCheckpoint={() => {}}
+                        onRequestNudge={() => {}}
+                        onSkipExplain={() => {}}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+            )}
+          </div>
+
+          {centerView === "chat" && (
+          <div className="composer">
+            <div className="composer-in">
+              {pendingAttachments.length > 0 && (
+                <div className="composer-attachments">
+                  {pendingAttachments.map((att) => (
+                    <div key={att.id} className="composer-att-thumb">
+                      <img src={att.url} alt={att.filename} />
+                      <button
+                        type="button"
+                        aria-label={`Remover ${att.filename}`}
+                        onClick={() =>
+                          setPendingAttachments((prev) => prev.filter((x) => x.id !== att.id))
+                        }
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                multiple
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  if (e.target.files) void handleAttachFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+
+              {composerCodeMode ? (
+                <div className="composer-code-shell">
+                  <div className="composer-code-bar">
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span className="eyebrow">Editor IDE · Syntax &amp; Lint</span>
+                      <select
+                        className="composer-lang-sel"
+                        aria-label="Linguagem do código"
+                        value={composerCodeLang}
+                        onChange={(e) => setComposerCodeLang(e.target.value)}
+                      >
+                        <option value="rust">Rust</option>
+                        <option value="python">Python</option>
+                        <option value="typescript">TypeScript</option>
+                        <option value="javascript">JavaScript</option>
+                        <option value="sql">SQL</option>
+                        <option value="go">Go</option>
+                      </select>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ minHeight: 26, padding: "0 8px", fontSize: 11.5 }}
+                        onClick={() => setComposerCodeMode(false)}
+                      >
+                        Voltar ao texto
+                      </button>
+                      {isStreaming ? (
+                        <button
+                          className="btn"
+                          type="button"
+                          style={{ minHeight: 28, fontSize: 12 }}
+                          onClick={handleStopStream}
+                        >
+                          Parar geração
+                        </button>
+                      ) : (
+                        <button
+                          className="btn btn-primary"
+                          type="button"
+                          style={{
+                            minHeight: 28,
+                            fontSize: 12,
+                            background: "var(--ac, #c8f25b)",
+                            borderColor: "var(--ac, #c8f25b)",
+                            color: "var(--on-ac, #0a0c0f)",
+                          }}
+                          disabled={!inputMsg.trim()}
+                          onClick={handleSendComposerCode}
+                        >
+                          Enviar código (Ctrl+Enter)
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <IdeCodeEditor
+                    value={inputMsg}
+                    onChange={setInputMsg}
+                    language={composerCodeLang}
+                    disabled={isStreaming}
+                    minHeight="140px"
+                    maxHeight="340px"
+                    ariaLabel="Editor de código no chat"
+                    placeholder={`Escreva seu código ${composerCodeLang} aqui (syntax highlight + lint em tempo real)…`}
+                    onSubmitShortcut={handleSendComposerCode}
+                  />
+                  <div
+                    className="composer-foot"
+                    style={{
+                      ...composerFootStyle,
+                      padding: "8px 10px",
+                      borderTop: "1px solid var(--line, #252b35)",
+                      background: "var(--s1, #11141a)",
+                    }}
+                  >
+                    {composerSnippets}
+                    <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 8, flex: "none" }}>
+                      {composerModeSeg}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <form
+                  className="box"
+                  style={{
+                    flexDirection: "column",
+                    alignItems: "stretch",
+                    gap: 6,
+                    padding: "8px 10px 8px 12px",
+                    borderRadius: 14,
+                    background: "var(--s1, #11141a)",
+                    borderColor: "var(--line, #252b35)",
+                  }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void sendMainTurn(inputMsg, "chat");
+                  }}
+                >
+                  <textarea
+                    ref={composerInputRef}
+                    rows={1}
+                    style={{ flex: "none", width: "100%" }}
+                    className={composerLooksLikeCode ? "is-code" : undefined}
+                    spellCheck={!composerLooksLikeCode}
+                    value={inputMsg}
+                    onChange={(e) => setInputMsg(e.target.value)}
+                    onPaste={(e) => {
+                      const items = e.clipboardData?.items;
+                      if (!items) return;
+                      const pastedImgs: File[] = [];
+                      for (const item of Array.from(items)) {
+                        if (item.type.startsWith("image/")) {
+                          const file = item.getAsFile();
+                          if (file) pastedImgs.push(file);
+                        }
+                      }
+                      if (pastedImgs.length > 0) {
+                        e.preventDefault();
+                        void handleAttachFiles(pastedImgs);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Tab" && (inputMsg.includes("\n") || inputMsg.includes("{") || inputMsg.includes("```"))) {
+                        e.preventDefault();
+                        const el = e.currentTarget;
+                        const start = el.selectionStart;
+                        const end = el.selectionEnd;
+                        const next = `${inputMsg.slice(0, start)}  ${inputMsg.slice(end)}`;
+                        setInputMsg(next);
+                        requestAnimationFrame(() => {
+                          el.selectionStart = start + 2;
+                          el.selectionEnd = start + 2;
+                        });
+                        return;
+                      }
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        void sendMainTurn(inputMsg, "chat");
+                      }
+                    }}
+                    placeholder="Pergunte sobre a aula, cole imagem (Ctrl+V) ou clique em </> Código…"
+                  />
+
+                  <div className="composer-foot" style={composerFootStyle}>
+                    {composerSnippets}
+                    <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 8, flex: "none" }}>
+                      {composerModeSeg}
+                      {isStreaming ? (
+                        <button
+                          className="btn"
+                          type="button"
+                          onClick={handleStopStream}
+                          aria-label="Parar geração"
+                        >
+                          Parar geração
+                        </button>
+                      ) : (
+                        <button
+                          className="btn btn-primary btn-icon"
+                          type="submit"
+                          style={{
+                            background: "var(--ac, #c8f25b)",
+                            borderColor: "var(--ac, #c8f25b)",
+                            color: "var(--on-ac, #0a0c0f)",
+                            borderRadius: 10,
+                          }}
+                          disabled={!inputMsg.trim() && pendingAttachments.length === 0}
+                          aria-label="Enviar"
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M12 19V5M6 11l6-6 6 6" />
+                          </svg>
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                </form>
+              )}
+
+              <div className="composer-meta">
+                <span>
+                  {composerCodeMode
+                    ? "Ctrl+Enter envia código · Lint e auto-indent ativos"
+                    : "Enter envia · Shift+Enter quebra linha · </> Código abre editor IDE"}
+                </span>
+                <div className="meta-right">
+                  <ModelSelector
+                    providers={providers}
+                    provider={activeProvider}
+                    model={activeModel}
+                    effort={activeEffort}
+                    onChange={({ provider, model, effort }) => {
+                      setActiveProvider(provider);
+                      setActiveModel(model);
+                      setActiveEffort(effort);
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+          )}
+        </main>
+
+        {/* SPLITTER DIREITO */}
+        <div
+          className={`split split-r ${draggingSide === "r" ? "active" : ""}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Redimensionar painel lateral (duplo-clique restaura)"
+          aria-valuemin={MIN_COL}
+          aria-valuemax={MAX_COL}
+          aria-valuenow={cols.r}
+          aria-disabled={rightCollapsed}
+          tabIndex={0}
+          onPointerDown={(e) => {
+            if (rightCollapsed) return;
+            e.preventDefault();
+            setDraggingSide("r");
+          }}
+          onDoubleClick={() => setCols((prev) => ({ ...prev, r: DEF_COLS.r }))}
+        />
+
+        {/* DIREITA: Side-chat, Memória, Notas */}
+        <aside className="col col-right" aria-label="Side-chat, memória e notas">
+          <div className="col-head">
+            <button
+              className="btn btn-ghost btn-icon flip"
+              type="button"
+              aria-label={rightCollapsed ? "Expandir painel lateral" : "Recolher painel lateral"}
+              aria-expanded={!rightCollapsed}
+              onClick={() => setRightCollapsed((v) => !v)}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="m9 6 6 6-6 6" />
+              </svg>
+            </button>
+            <span className="eyebrow">
+              Paralelo · {config?.fast_model ?? activeModel}
+            </span>
+          </div>
+
+          <span className="rail-hint">Side-chat & Memória</span>
+
+          <div className="tabs" role="tablist" aria-label="Painel lateral">
+            <button
+              role="tab"
+              aria-selected={rightTab === "chat"}
+              onClick={() => setRightTab("chat")}
+            >
+              Side-chat
+            </button>
+            <button
+              role="tab"
+              aria-selected={rightTab === "sources"}
+              onClick={() => setRightTab("sources")}
+            >
+              Fontes{sourcesCount > 0 ? ` (${sourcesCount})` : ""}
+            </button>
+            <button
+              role="tab"
+              aria-selected={rightTab === "memory"}
+              onClick={() => setRightTab("memory")}
+            >
+              Memória
+            </button>
+            <button
+              role="tab"
+              aria-selected={rightTab === "files"}
+              onClick={() => {
+                setRightTab("files");
+                void refreshStudyManifest(study.slug);
+              }}
+            >
+              Arquivos
+            </button>
+            <button
+              role="tab"
+              aria-selected={rightTab === "reviews"}
+              onClick={() => setRightTab("reviews")}
+            >
+              Revisões
+              {(reviewQueue?.due_count ?? study.due_reviews_count ?? 0) > 0
+                ? ` (${reviewQueue?.due_count ?? study.due_reviews_count ?? 0})`
+                : ""}
+            </button>
+          </div>
+
+          <div className="col-body">
+            {rightTab === "chat" && (
+              <section className="pane" role="tabpanel">
+                <p className="hint" style={{ margin: 0 }}>
+                  Dúvidas paralelas ficam aqui, sem poluir a linha principal da aula.
+                </p>
+                <div className="side-msgs">
+                  {sideMessages.map((sm) => (
+                    <div
+                      key={sm.id}
+                      className={`bubble ${sm.role === "user" ? "me" : "ai"}`}
+                    >
+                      {sm.role === "assistant" && sm.model && (
+                        <small>{sm.model}</small>
+                      )}
+                      {sm.role === "user" ? (
+                        sm.content
+                      ) : (
+                        <MarkdownRenderer content={sm.content} className="prose" />
+                      )}
+                    </div>
+                  ))}
+                  {sideStreaming && (
+                    <div className="bubble ai caret">
+                      <small>{config?.fast_model ?? activeModel}</small>
+                      <MarkdownRenderer content={sideStreamText} className="prose" />
+                    </div>
+                  )}
+                </div>
+
+                <form
+                  className="side-form"
+                  onSubmit={(e) => void handleSendSideChat(e)}
+                >
+                  <input
+                    className="input"
+                    value={sideInput}
+                    onChange={(e) => setSideInput(e.target.value)}
+                    placeholder="Dúvida rápida…"
+                  />
+                  {sideStreaming ? (
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => sideAbortRef.current?.abort()}
+                    >
+                      Parar
+                    </button>
+                  ) : (
+                    <button
+                      className="btn btn-icon"
+                      type="submit"
+                      disabled={!sideInput.trim()}
+                      aria-label="Enviar dúvida"
+                    >
+                      →
+                    </button>
+                  )}
+                </form>
+              </section>
+            )}
+
+            {rightTab === "sources" && (
+              <SourcesPanel
+                slug={study.slug}
+                activeItemId={activeItem?.id ?? null}
+                onSourcesChanged={(count) => {
+                  setSourcesCount(count);
+                  void refreshStudyManifest(study.slug);
+                }}
+                onToast={onToast}
+              />
+            )}
+
+            {rightTab === "memory" && (
+              <section className="pane" role="tabpanel">
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span className="eyebrow">memory.md</span>
+                    <span className="hint mono" style={{ fontSize: 10.5 }}>
+                      {memorySaveState === "saving"
+                        ? "Salvando…"
+                        : memorySaveState === "dirty"
+                        ? "Não salvo"
+                        : "Salvo"}
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      className="btn"
+                      type="button"
+                      style={{ minHeight: 30, fontSize: 12 }}
+                      disabled={observingMemory}
+                      onClick={() => void handleObserveMemory()}
+                    >
+                      {observingMemory ? "Atualizando…" : "Atualizar memória agora"}
+                    </button>
+                    <button
+                      className="btn btn-primary"
+                      type="button"
+                      style={{ minHeight: 30, fontSize: 12 }}
+                      disabled={savingMemory}
+                      onClick={() => void handleSaveMemory()}
+                    >
+                      Salvar
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  className="textarea notes"
+                  value={memoryDraft}
+                  onChange={(e) => {
+                    setMemoryDraft(e.target.value);
+                    setMemorySaveState("dirty");
+                  }}
+                />
+              </section>
+            )}
+
+            {rightTab === "files" && (
+              <section className="pane" role="tabpanel">
+                {study.data_dir && (
+                  <div className="path-bar">
+                    <span title={study.data_dir}>Pasta: {study.data_dir}</span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ minHeight: 24, padding: "0 8px", fontSize: 11 }}
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(study.data_dir ?? "");
+                        onToast("Caminho copiado");
+                      }}
+                    >
+                      Copiar
+                    </button>
+                  </div>
+                )}
+
+                {study.files_manifest && study.files_manifest.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span className="eyebrow">Arquivos do estudo (EstudosHub)</span>
+                    {study.files_manifest.map((f) => (
+                      <div key={f.rel_path} className="file-manifest-row">
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            className="mono"
+                            style={{
+                              fontSize: 12,
+                              color: f.exists ? "var(--tx, #e9ecf0)" : "var(--mu, #8d96a3)",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {f.rel_path}
+                          </div>
+                          <div className="hint mono" style={{ fontSize: 10.5 }}>
+                            {f.exists ? `${f.size_bytes} bytes` : "ainda não criado"}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          style={{ minHeight: 24, padding: "0 8px", fontSize: 11 }}
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(f.abs_path);
+                            onToast(`Caminho de ${f.rel_path} copiado`);
+                          }}
+                        >
+                          Copiar caminho
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingTop: 8,
+                    borderTop: "1px solid var(--line)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span className="eyebrow">notes.md</span>
+                    <span className="hint mono" style={{ fontSize: 10.5 }}>
+                      {notesSaveState === "saving"
+                        ? "Salvando…"
+                        : notesSaveState === "dirty"
+                        ? "Não salvo"
+                        : "Salvo"}
+                    </span>
+                  </div>
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    style={{ minHeight: 30, fontSize: 12 }}
+                    disabled={savingNotes}
+                    onClick={() => void handleSaveNotes()}
+                  >
+                    {savingNotes ? "Salvando…" : "Salvar notas"}
+                  </button>
+                </div>
+                <textarea
+                  className="textarea notes"
+                  value={notesDraft}
+                  onChange={(e) => {
+                    setNotesDraft(e.target.value);
+                    setNotesSaveState("dirty");
+                  }}
+                />
+              </section>
+            )}
+
+            {rightTab === "reviews" && (
+              <ReviewQueuePanel
+                slug={study.slug}
+                queue={reviewQueue}
+                refreshKey={refreshKey}
+                disabled={isStreaming}
+                onQueueChange={setReviewQueue}
+                onStartReview={(item) => void handleStartReview(item)}
+                onToast={onToast}
+              />
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {/* Gaveta Perfil do Tutor (5 alavancas) */}
+      {profileOpen && <div className="scrim" onClick={() => setProfileOpen(false)} />}
+      <aside
+        className={`drawer ${profileOpen ? "open" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="drawerTitle"
+      >
+        <div className="drawer-head">
+          <div>
+            <h2 id="drawerTitle">Perfil do Tutor</h2>
+            <span className="hint">tutor.config.json · 5 alavancas</span>
+          </div>
+          <button
+            className="btn btn-ghost btn-icon"
+            type="button"
+            aria-label="Fechar"
+            onClick={() => setProfileOpen(false)}
+          >
+            ✕
+          </button>
+        </div>
+
+        {config && (
+          <div className="drawer-body">
+            <div className="lever">
+              <div className="lever-label">
+                Idioma <span>language</span>
+              </div>
+              <div className="chips">
+                {["pt-BR", "en-US"].map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    aria-pressed={config.language === lang}
+                    onClick={() => void handleUpdateConfig({ language: lang })}
+                  >
+                    {lang}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lever">
+              <div className="lever-label">
+                Estilo de Explicação <span>explanation_style</span>
+              </div>
+              <div className="chips">
+                {(
+                  [
+                    ["didactic", "Didático"],
+                    ["dev", "Direto / Dev"],
+                    ["first_principles", "Primeiros Princípios"],
+                    ["socratic", "Socrático"],
+                  ] as [ExplanationStyle, string][]
+                ).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    aria-pressed={config.explanation_style === val}
+                    onClick={() =>
+                      void handleUpdateConfig({ explanation_style: val })
+                    }
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lever">
+              <div className="lever-label">
+                Tom de Voz <span>voice_tone</span>
+              </div>
+              <div className="chips">
+                {(
+                  [
+                    ["partner", "Parceiro"],
+                    ["objective", "Objetivo"],
+                    ["demanding", "Exigente"],
+                  ] as [VoiceTone, string][]
+                ).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    aria-pressed={config.voice_tone === val}
+                    onClick={() => void handleUpdateConfig({ voice_tone: val })}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lever">
+              <div className="lever-label">
+                Ritmo / Cadência <span>pace</span>
+              </div>
+              <div className="chips">
+                {(
+                  [
+                    ["free", "Livre"],
+                    ["checkpoints", "Checkpoints"],
+                    ["predict_teach_check", "Predict → Teach → Check"],
+                  ] as [StudyPace, string][]
+                ).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    aria-pressed={config.pace === val}
+                    onClick={() => void handleUpdateConfig({ pace: val })}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lever">
+              <div className="lever-label">
+                Formato de Q&A <span>qa_format</span>
+              </div>
+              <div className="chips">
+                {(
+                  [
+                    ["mixed", "Misto"],
+                    ["multiple_choice", "Múltipla escolha"],
+                    ["feynman", "Feynman"],
+                    ["code", "Código"],
+                  ] as [QaFormat, string][]
+                ).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    aria-pressed={config.qa_format === val}
+                    onClick={() => void handleUpdateConfig({ qa_format: val })}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              className="btn"
+              type="button"
+              onClick={() => {
+                setProfileOpen(false);
+                void handleOpenPromptPreview();
+              }}
+            >
+              Ver Prompt Final Montado
+            </button>
+          </div>
+        )}
+      </aside>
+
+      {/* Modal Ver Prompt Final */}
+      {promptOpen && (
+        <>
+          <div className="scrim" onClick={() => setPromptOpen(false)} />
+          <div
+            className="modal wide"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pmT"
+          >
+            <div className="modal-head">
+              <div>
+                <h2 id="pmT">Prompt final montado</h2>
+                <span className="hint">
+                  Exatamente o que vai para{" "}
+                  <b style={{ color: "var(--white)" }}>{activeModel}</b>.
+                </span>
+              </div>
+              <button
+                className="btn btn-ghost btn-icon"
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setPromptOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <pre className="pp">
+              {loadingPrompt
+                ? "Gerando prévia…"
+                : promptPreview
+                ? `=== SYSTEM PROMPT ===\n${promptPreview.system_prompt}\n\n=== USER PROMPT ===\n${promptPreview.user_prompt}`
+                : "Sem dados."}
+            </pre>
+            <div className="modal-foot" style={{ justifyContent: "space-between" }}>
+              <span className="tokens">
+                {promptPreview
+                  ? `${promptPreview.estimated_chars} caracteres`
+                  : ""}
+              </span>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => {
+                    setPromptOpen(false);
+                    setProfileOpen(true);
+                  }}
+                >
+                  Ajustar Perfil do Tutor
+                </button>
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  disabled={!promptPreview}
+                  onClick={() => {
+                    if (!promptPreview) return;
+                    void navigator.clipboard.writeText(
+                      `${promptPreview.system_prompt}\n\n${promptPreview.user_prompt}`
+                    );
+                    onToast("Prompt copiado");
+                  }}
+                >
+                  Copiar prompt
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Modal Arquivo Fonte Read-Only */}
+      {fileModal && (
+        <>
+          <div className="scrim" onClick={() => setFileModal(null)} />
+          <div
+            className="modal wide"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="fmT"
+          >
+            <div className="modal-head">
+              <div>
+                <h2 id="fmT" className="mono" style={{ fontSize: 15 }}>
+                  {fileModal.path}
+                </h2>
+                <span className="hint">Arquivo local em modo somente leitura</span>
+              </div>
+              <button
+                className="btn btn-ghost btn-icon"
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setFileModal(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <pre className="pp">{fileModal.content}</pre>
+            <div className="modal-foot">
+              <button
+                className="btn btn-primary"
+                type="button"
+                onClick={() => setFileModal(null)}
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+      <SessionSummaryModal
+        slug={study.slug}
+        open={summaryOpen}
+        onClose={() => setSummaryOpen(false)}
+        onStartReviewNow={() => {
+          const firstDue =
+            reviewQueue?.items.find(
+              (it) => !it.due_at || Date.parse(it.due_at) <= Date.now()
+            ) ?? reviewQueue?.items[0];
+          if (firstDue) {
+            void handleStartReview(firstDue);
+          } else {
+            setRightCollapsed(false);
+            setRightTab("reviews");
+          }
+        }}
+      />
+    </div>
+  );
+}
