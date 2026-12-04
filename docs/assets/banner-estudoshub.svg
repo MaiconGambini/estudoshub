@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" width="1200" height="400" role="img" aria-label="EstudosHub: estudo ativo local-first com multi-IA, cadernos em Markdown e prática verificada">
+  <defs>
+    <pattern id="bn-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#151920" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="bn-fade" x1="0" x2="1">
+      <stop offset="0" stop-color="#0a0c0f"/>
+      <stop offset=".45" stop-color="#0a0c0f" stop-opacity=".92"/>
+      <stop offset="1" stop-color="#0a0c0f" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="bn-clip"><rect width="1200" height="400" rx="24"/></clipPath>
+  </defs>
+  <g clip-path="url(#bn-clip)">
+    <rect width="1200" height="400" fill="#0a0c0f"/>
+    <rect width="1200" height="400" fill="url(#bn-grid)"/>
+    <rect width="760" height="400" fill="url(#bn-fade)"/>
+    <rect x="0" y="0" width="1200" height="3" fill="#c8f25b"/>
+
+    <!-- marca A -->
+    <g transform="translate(64 64) scale(1.75)">
+      <path fill="none" stroke="#5a6472" stroke-width="1.5" stroke-linejoin="round" d="M16 5 25.5 10.5V21.5L16 27 6.5 21.5V10.5Z"/>
+      <path fill="none" stroke="#c8f25b" stroke-width="2" stroke-linecap="round" d="M16 16V5M16 16 25.5 21.5M16 16 6.5 21.5"/>
+      <g fill="#e9ecf0"><circle cx="16" cy="5" r="2.5"/><circle cx="25.5" cy="10.5" r="2.5"/><circle cx="25.5" cy="21.5" r="2.5"/><circle cx="16" cy="27" r="2.5"/><circle cx="6.5" cy="21.5" r="2.5"/><circle cx="6.5" cy="10.5" r="2.5"/></g>
+      <circle cx="16" cy="16" r="4.5" fill="#c8f25b"/>
+    </g>
+    <text x="136" y="108" font-family="'Hanken Grotesk','Segoe UI',Helvetica,Arial,sans-serif" font-size="46" font-weight="700" letter-spacing="-1.84" fill="#e9ecf0">Estudos<tspan fill="#c8f25b">Hub</tspan></text>
+
+    <text font-family="'Hanken Grotesk','Segoe UI',Helvetica,Arial,sans-serif" font-size="24" font-weight="500" fill="#e9ecf0" letter-spacing="-0.4">
+      <tspan x="64" y="186">Estudo ativo local-first com multi-IA,</tspan>
+      <tspan x="64" y="220">cadernos em Markdown e prática verificada.</tspan>
+    </text>
+
+    <!-- pills -->
+    <g font-family="'JetBrains Mono',Consolas,monospace" font-size="14" font-weight="500" fill="#e9ecf0">
+      <rect x="64" y="268" width="138" height="34" rx="9" fill="#11141a" stroke="#252b35"/>
+      <rect x="80" y="282" width="6" height="6" rx="1.5" fill="#c8f25b"/>
+      <text x="96" y="290">Local-First</text>
+      <rect x="214" y="268" width="114" height="34" rx="9" fill="#11141a" stroke="#252b35"/>
+      <rect x="230" y="282" width="6" height="6" rx="1.5" fill="#78afff"/>
+      <text x="246" y="290">Multi-IA</text>
+      <rect x="340" y="268" width="156" height="34" rx="9" fill="#11141a" stroke="#252b35"/>
+      <rect x="356" y="282" width="6" height="6" rx="1.5" fill="#f4be57"/>
+      <text x="372" y="290">Prática Ativa</text>
+    </g>
+    <text x="64" y="352" font-family="'JetBrains Mono',Consolas,monospace" font-size="13" fill="#8d96a3">Claude · Codex · OpenCode · Antigravity</text>
+
+    <!-- ilustracao: grafo -->
+    <g stroke="#3a4350" stroke-width="1.5" fill="none">
+      <path d="M650 196 598 120M650 196 584 274M650 196 690 330M650 196 724 160"/>
+    </g>
+    <path d="M650 196 724 160" stroke="#c8f25b" stroke-width="2"/>
+    <g fill="#11141a" stroke="#8d96a3" stroke-width="2">
+      <circle cx="598" cy="120" r="7"/><circle cx="584" cy="274" r="7"/><circle cx="690" cy="330" r="7"/>
+    </g>
+    <circle cx="650" cy="196" r="11" fill="#c8f25b"/>
+    <circle cx="650" cy="196" r="20" fill="none" stroke="#c8f25b" stroke-opacity=".25" stroke-width="1.5"/>
+
+    <!-- ilustracao: editor -->
+    <rect x="724" y="68" width="408" height="232" rx="14" fill="#11141a" stroke="#252b35"/>
+    <path d="M724 108H1132" stroke="#252b35"/>
+    <text x="746" y="93" font-family="'JetBrains Mono',Consolas,monospace" font-size="13" fill="#e9ecf0">02-ownership.md</text>
+    <rect x="746" y="105" width="122" height="3" fill="#c8f25b"/>
+    <text x="896" y="93" font-family="'JetBrains Mono',Consolas,monospace" font-size="13" fill="#5a6472">mapa.graph</text>
+    <text x="746" y="142" font-family="'JetBrains Mono',Consolas,monospace" font-size="15" font-weight="600" fill="#c8f25b">## Ownership</text>
+    <rect x="746" y="158" width="300" height="8" rx="4" fill="#252b35"/>
+    <rect x="746" y="174" width="232" height="8" rx="4" fill="#252b35"/>
+    <rect x="746" y="198" width="364" height="78" rx="8" fill="#0a0c0f" stroke="#252b35"/>
+    <text font-family="'JetBrains Mono',Consolas,monospace" font-size="13">
+      <tspan x="762" y="226" fill="#78afff">let</tspan><tspan fill="#e9ecf0"> s1 = </tspan><tspan fill="#f4be57">String</tspan><tspan fill="#e9ecf0">::from(</tspan><tspan fill="#c8f25b">"hub"</tspan><tspan fill="#e9ecf0">);</tspan>
+      <tspan x="762" y="252" fill="#78afff">let</tspan><tspan fill="#e9ecf0"> s2 = s1; </tspan><tspan fill="#5a6472">// move</tspan>
+    </text>
+
+    <!-- ilustracao: progresso -->
+    <rect x="934" y="252" width="222" height="100" rx="12" fill="#1a1f27" stroke="#3a4350"/>
+    <rect x="934" y="270" width="3" height="64" fill="#c8f25b"/>
+    <text x="954" y="282" font-family="'Hanken Grotesk','Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="500" fill="#8d96a3">rust-basics</text>
+    <text x="1134" y="284" text-anchor="end" font-family="'JetBrains Mono',Consolas,monospace" font-size="20" font-weight="600" fill="#e9ecf0">68%</text>
+    <rect x="954" y="302" width="180" height="6" rx="3" fill="#252b35"/>
+    <rect x="954" y="302" width="122" height="6" rx="3" fill="#c8f25b"/>
+    <text x="954" y="334" font-family="'JetBrains Mono',Consolas,monospace" font-size="12" fill="#8d96a3">11/16 subtópicos</text>
+  </g>
+</svg>
