@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EstudosHub · Logos e marca</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link id="favicon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0c0f'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23c8f25b'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#0a0c0f;--s1:#11141a;--s2:#1a1f27;--s3:#222934;
+  --line:#252b35;--line-h:#3a4350;
+  --tx:#e9ecf0;--mu:#8d96a3;
+  --ac:#c8f25b;--on-ac:#0a0c0f;
+  --p:#78afff;--c:#f4be57;--f:#ff8f70;
+  --light:#f5f7fa;--ac-light:#4a6b00;
+  --ease:cubic-bezier(0.22,1,0.36,1);
+  --sans:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"Cascadia Code",Consolas,monospace;
+  /* tokens do simbolo: herdados por <use>, trocados por contexto */
+  --mk-tx:#e9ecf0;--mk-ac:#c8f25b;--mk-mu:#5a6472;
+  --text-sm:0.875rem;--text-body:1rem;--text-heading:1.75rem;
+}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color-scheme:dark}
+body{font-family:var(--sans);font-size:var(--text-body);line-height:1.55;color:var(--tx);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px;border-radius:6px}
+code,.mono{font-family:var(--mono)}
+
+/* simbolo */
+.m-tx{fill:var(--mk-tx)}.m-ac{fill:var(--mk-ac)}.m-mu{fill:var(--mk-mu)}
+.s-tx{stroke:var(--mk-tx)}.s-ac{stroke:var(--mk-ac)}.s-mu{stroke:var(--mk-mu)}
+.on-light{--mk-tx:#0a0c0f;--mk-ac:var(--ac-light);--mk-mu:#9aa3ae}
+
+/* wordmark assinatura */
+.brand{font-weight:700;font-size:24px;letter-spacing:-0.04em;color:var(--mk-tx);line-height:1}
+.brand span{color:var(--mk-ac)}
+.lockup{display:inline-flex;align-items:center;gap:10px}
+.lockup svg{width:30px;height:30px;flex:none}
+
+/* barra superior */
+.top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:28px;padding:14px clamp(20px,4vw,48px);background:rgba(10,12,15,.86);backdrop-filter:blur(10px);border-bottom:1px solid transparent;transition:border-color .2s var(--ease)}
+.top.scrolled{border-bottom-color:var(--line)}
+.top nav{display:flex;gap:4px;margin-left:auto}
+.top nav a{text-decoration:none;color:var(--mu);font-size:var(--text-sm);font-weight:500;padding:8px 12px;border-radius:10px;transition:color .16s var(--ease),background-color .16s var(--ease)}
+.top nav a:hover{color:var(--tx);background:var(--s1)}
+.top nav a[aria-current]{color:var(--ac)}
+
+main{max-width:1240px;margin:0 auto;padding:0 clamp(20px,4vw,48px) 120px}
+.intro{padding:clamp(56px,9vw,112px) 0 40px}
+.intro h1{font-size:clamp(3rem,7.4vw,6.75rem);line-height:.94;letter-spacing:-0.055em;font-weight:700;max-width:12ch}
+.intro h1 span{color:var(--ac)}
+.intro p{margin-top:24px;color:var(--mu);max-width:56ch}
+
+section{padding-top:96px}
+h2{font-size:var(--text-heading);letter-spacing:-0.035em;line-height:1.1;font-weight:700}
+.sec-lead{color:var(--mu);margin-top:10px;max-width:62ch}
+
+/* botoes */
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 16px;border-radius:10px;font:600 var(--text-sm)/1 var(--sans);cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--tx);transition:background-color .16s var(--ease),border-color .16s var(--ease),transform .16s var(--ease)}
+.btn:hover{border-color:var(--line-h);background:var(--s1)}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--ac);border-color:var(--ac);color:var(--on-ac)}
+.btn.primary:hover{background:#d4f775}
+.btn svg{width:16px;height:16px}
+
+/* banner */
+.banner-wrap{margin-top:8px;border:1px solid var(--line);border-radius:20px;background:var(--s1);overflow:hidden}
+.banner-wrap svg.banner{display:block;width:100%;height:auto}
+.banner-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 18px;border-top:1px solid var(--line)}
+.banner-bar p{color:var(--mu);font-size:var(--text-sm)}
+.banner-bar .acts{display:flex;gap:8px}
+
+/* conceitos */
+.concept{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:clamp(24px,4vw,56px);padding:44px 0;border-top:1px solid var(--line)}
+.concept:first-of-type{border-top:0}
+.concept-meta h3{font-size:var(--text-heading);letter-spacing:-0.035em;line-height:1.1}
+.concept-meta h3 small{display:block;font:500 var(--text-sm)/1.4 var(--mono);color:var(--mu);letter-spacing:0;margin-bottom:8px}
+.concept-meta p{color:var(--mu);margin-top:12px}
+.concept-meta .btn{margin-top:20px}
+.concept.recommended .concept-meta h3 small{color:var(--ac)}
+
+.stage{display:grid;grid-template-columns:auto 1fr;gap:16px}
+.sizes{display:flex;align-items:flex-end;gap:28px;padding:24px 28px;background:var(--bg);border:1px solid var(--line);border-radius:16px}
+.size{display:flex;flex-direction:column;align-items:center;gap:10px}
+.size span{font:500 var(--text-sm)/1 var(--mono);color:var(--mu)}
+.avatar{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;background:var(--bg);border:1px solid var(--line);border-radius:16px}
+.avatar .tile{width:120px;height:120px;border-radius:20px;background:#0a0c0f;display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--line)}
+.avatar .tile svg{width:68px;height:68px}
+.avatar span{font:500 var(--text-sm)/1 var(--mono);color:var(--mu)}
+.sizes-col{display:flex;gap:16px}
+
+.lockups{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.lk{display:flex;flex-direction:column;justify-content:space-between;gap:28px;min-height:132px;padding:22px;border-radius:16px;border:1px solid var(--line)}
+.lk.bg0{background:#0a0c0f}
+.lk.bg1{background:#11141a}
+.lk.bg2{background:var(--light);border-color:#dfe3e8}
+.lk figcaption{font:500 var(--text-sm)/1.3 var(--mono);color:var(--mu)}
+.lk.bg2 figcaption{color:#5b6573}
+
+/* tokens */
+.tokens{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:28px}
+.sw{all:unset;cursor:pointer;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--s1);transition:border-color .16s var(--ease),transform .2s var(--ease)}
+.sw:hover{border-color:var(--line-h);transform:translateY(-2px)}
+.sw:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.sw i{display:block;height:76px;border-bottom:1px solid var(--line)}
+.sw b{display:block;padding:12px 14px 2px;font-weight:600;font-size:var(--text-sm)}
+.sw code{display:block;padding:0 14px 12px;font-size:var(--text-sm);color:var(--mu)}
+.sw.copied code{color:var(--ac)}
+
+.type{margin-top:40px;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.type-card{background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:24px}
+.type-card h3{font-size:var(--text-body);font-weight:600}
+.type-card > p{color:var(--mu);font-size:var(--text-sm);margin-top:4px}
+.scale{list-style:none;padding:0;margin-top:20px;display:grid;gap:14px}
+.scale li{display:grid;grid-template-columns:96px 1fr;align-items:baseline;gap:12px;border-top:1px solid var(--line);padding-top:12px}
+.scale li > span:first-child{font:500 var(--text-sm)/1 var(--mono);color:var(--mu)}
+.t-display{font-size:44px;font-weight:700;letter-spacing:-0.05em;line-height:1}
+.t-h{font-size:28px;font-weight:700;letter-spacing:-0.035em;line-height:1.1}
+.t-b{font-size:16px}
+.t-s{font-size:14px;color:var(--mu)}
+.t-m{font-family:var(--mono);font-size:14px}
+.t-m b{color:var(--ac);font-weight:600}
+.kbd{display:inline-block;font:500 13px/1 var(--mono);padding:4px 7px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:var(--bg);color:var(--tx)}
+
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:10px;background:var(--s2);border:1px solid var(--line-h);border-radius:12px;padding:12px 16px;font-size:var(--text-sm);font-weight:500;transition:opacity .2s var(--ease),transform .24s var(--ease)}
+.toast::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--ac)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+footer{border-top:1px solid var(--line);margin-top:96px;padding-top:24px;display:flex;justify-content:space-between;gap:16px;color:var(--mu);font-size:var(--text-sm)}
+
+/* entrada unica */
+.reveal{animation:rise .7s var(--ease) both}
+.reveal:nth-child(2){animation-delay:.08s}
+.reveal:nth-child(3){animation-delay:.16s}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+
+@media (max-width:960px){
+  .concept{grid-template-columns:1fr}
+  .lockups{grid-template-columns:1fr}
+  .type{grid-template-columns:1fr}
+}
+@media (max-width:620px){
+  .top nav a:not([aria-current]){display:none}
+  .stage{grid-template-columns:1fr}
+  .sizes{justify-content:space-between}
+}
+</style>
+</head>
+<body>
+
+<!-- Simbolos (grid 32x32, alinhados ao pixel) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- A · Hub Modular / Grafo -->
+    <symbol id="mark-a" viewBox="0 0 32 32">
+      <path class="s-mu" fill="none" stroke-width="1.5" stroke-linejoin="round" d="M16 5 25.5 10.5V21.5L16 27 6.5 21.5V10.5Z"/>
+      <path class="s-ac" fill="none" stroke-width="2" stroke-linecap="round" d="M16 16V5M16 16 25.5 21.5M16 16 6.5 21.5"/>
+      <circle class="m-tx" cx="16" cy="5" r="2.5"/>
+      <circle class="m-tx" cx="25.5" cy="10.5" r="2.5"/>
+      <circle class="m-tx" cx="25.5" cy="21.5" r="2.5"/>
+      <circle class="m-tx" cx="16" cy="27" r="2.5"/>
+      <circle class="m-tx" cx="6.5" cy="21.5" r="2.5"/>
+      <circle class="m-tx" cx="6.5" cy="10.5" r="2.5"/>
+      <circle class="m-ac" cx="16" cy="16" r="4.5"/>
+    </symbol>
+    <!-- B · Caderno + Terminal -->
+    <symbol id="mark-b" viewBox="0 0 32 32">
+      <rect class="s-tx" x="5" y="4" width="22" height="24" rx="3" fill="none" stroke-width="2"/>
+      <path class="s-tx" d="M10 4v24" stroke-width="2"/>
+      <path class="s-ac" d="M14 11.5 18.5 16 14 20.5" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path class="s-ac" d="M20.5 21h3" stroke-width="2.5" stroke-linecap="round"/>
+    </symbol>
+    <!-- C · Monograma EH -->
+    <symbol id="mark-c" viewBox="0 0 32 32">
+      <rect class="m-tx" x="4" y="6" width="4" height="20"/>
+      <rect class="m-tx" x="4" y="6" width="9" height="4"/>
+      <rect class="m-tx" x="4" y="22" width="9" height="4"/>
+      <rect class="m-tx" x="17" y="6" width="4" height="20"/>
+      <rect class="m-tx" x="24" y="6" width="4" height="20"/>
+      <rect class="m-ac" x="8" y="14" width="16" height="4"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="top" id="top">
+  <a class="lockup" href="index.html" aria-label="EstudosHub, voltar ao índice" style="text-decoration:none">
+    <svg aria-hidden="true"><use href="#mark-a"/></svg>
+    <span class="brand">Estudos<span>Hub</span></span>
+  </a>
+  <nav aria-label="Páginas">
+    <a href="index.html">Índice</a>
+    <a href="01-logos-e-marca.html" aria-current="page">Logos e marca</a>
+    <a href="02-componentes-estudoshub.html">Componentes</a>
+  </nav>
+</header>
+
+<main>
+  <div class="intro">
+    <h1 class="reveal">Uma marca que pensa como um <span>hub</span>.</h1>
+    <p class="reveal">Três símbolos geométricos para o EstudosHub, todos desenhados num grid de 32 px e testados do avatar de 120 px ao favicon de 16 px, mais o banner pronto para o README.</p>
+  </div>
+
+  <!-- Banner GitHub -->
+  <section aria-labelledby="banner-h" style="padding-top:0">
+    <h2 id="banner-h" class="sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Banner do README</h2>
+    <figure class="banner-wrap reveal">
+      <svg class="banner" id="banner-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" width="1200" height="400" role="img" aria-label="EstudosHub: estudo ativo local-first com multi-IA, cadernos em Markdown e prática verificada">
+        <defs>
+          <pattern id="bn-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M40 0H0V40" fill="none" stroke="#151920" stroke-width="1"/>
+          </pattern>
+          <linearGradient id="bn-fade" x1="0" x2="1">
+            <stop offset="0" stop-color="#0a0c0f"/>
+            <stop offset=".45" stop-color="#0a0c0f" stop-opacity=".92"/>
+            <stop offset="1" stop-color="#0a0c0f" stop-opacity="0"/>
+          </linearGradient>
+          <clipPath id="bn-clip"><rect width="1200" height="400" rx="24"/></clipPath>
+        </defs>
+        <g clip-path="url(#bn-clip)">
+          <rect width="1200" height="400" fill="#0a0c0f"/>
+          <rect width="1200" height="400" fill="url(#bn-grid)"/>
+          <rect width="760" height="400" fill="url(#bn-fade)"/>
+          <rect x="0" y="0" width="1200" height="3" fill="#c8f25b"/>
+
+          <!-- marca A -->
+          <g transform="translate(64 64) scale(1.75)">
+            <path fill="none" stroke="#5a6472" stroke-width="1.5" stroke-linejoin="round" d="M16 5 25.5 10.5V21.5L16 27 6.5 21.5V10.5Z"/>
+            <path fill="none" stroke="#c8f25b" stroke-width="2" stroke-linecap="round" d="M16 16V5M16 16 25.5 21.5M16 16 6.5 21.5"/>
+            <g fill="#e9ecf0"><circle cx="16" cy="5" r="2.5"/><circle cx="25.5" cy="10.5" r="2.5"/><circle cx="25.5" cy="21.5" r="2.5"/><circle cx="16" cy="27" r="2.5"/><circle cx="6.5" cy="21.5" r="2.5"/><circle cx="6.5" cy="10.5" r="2.5"/></g>
+            <circle cx="16" cy="16" r="4.5" fill="#c8f25b"/>
+          </g>
+          <text x="136" y="108" font-family="'Hanken Grotesk','Segoe UI',Helvetica,Arial,sans-serif" font-size="46" font-weight="700" letter-spacing="-1.84" fill="#e9ecf0">Estudos<tspan fill="#c8f25b">Hub</tspan></text>
+
+          <text font-family="'Hanken Grotesk','Segoe UI',Helvetica,Arial,sans-serif" font-size="24" font-weight="500" fill="#e9ecf0" letter-spacing="-0.4">
+            <tspan x="64" y="186">Estudo ativo local-first com multi-IA,</tspan>
+            <tspan x="64" y="220">cadernos em Markdown e prática verificada.</tspan>
+          </text>
+
+          <!-- pills -->
+          <g font-family="'JetBrains Mono',Consolas,monospace" font-size="14" font-weight="500" fill="#e9ecf0">
+            <rect x="64" y="268" width="138" height="34" rx="9" fill="#11141a" stroke="#252b35"/>
+            <rect x="80" y="282" width="6" height="6" rx="1.5" fill="#c8f25b"/>
+            <text x="96" y="290">Local-First</text>
+            <rect x="214" y="268" width="114" height="34" rx="9" fill="#11141a" stroke="#252b35"/>
+            <rect x="230" y="282" width="6" height="6" rx="1.5" fill="#78afff"/>
+            <text x="246" y="290">Multi-IA</text>
+            <rect x="340" y="268" width="156" height="34" rx="9" fill="#11141a" stroke="#252b35"/>
+            <rect x="356" y="282" width="6" height="6" rx="1.5" fill="#f4be57"/>
+            <text x="372" y="290">Prática Ativa</text>
+          </g>
+          <text x="64" y="352" font-family="'JetBrains Mono',Consolas,monospace" font-size="13" fill="#8d96a3">Claude · Codex · OpenCode · Antigravity</text>
+
+          <!-- ilustracao: grafo -->
+          <g stroke="#3a4350" stroke-width="1.5" fill="none">
+            <path d="M650 196 598 120M650 196 584 274M650 196 690 330M650 196 724 160"/>
+          </g>
+          <path d="M650 196 724 160" stroke="#c8f25b" stroke-width="2"/>
+          <g fill="#11141a" stroke="#8d96a3" stroke-width="2">
+            <circle cx="598" cy="120" r="7"/><circle cx="584" cy="274" r="7"/><circle cx="690" cy="330" r="7"/>
+          </g>
+          <circle cx="650" cy="196" r="11" fill="#c8f25b"/>
+          <circle cx="650" cy="196" r="20" fill="none" stroke="#c8f25b" stroke-opacity=".25" stroke-width="1.5"/>
+
+          <!-- ilustracao: editor -->
+          <rect x="724" y="68" width="408" height="232" rx="14" fill="#11141a" stroke="#252b35"/>
+          <path d="M724 108H1132" stroke="#252b35"/>
+          <text x="746" y="93" font-family="'JetBrains Mono',Consolas,monospace" font-size="13" fill="#e9ecf0">02-ownership.md</text>
+          <rect x="746" y="105" width="122" height="3" fill="#c8f25b"/>
+          <text x="896" y="93" font-family="'JetBrains Mono',Consolas,monospace" font-size="13" fill="#5a6472">mapa.graph</text>
+          <text x="746" y="142" font-family="'JetBrains Mono',Consolas,monospace" font-size="15" font-weight="600" fill="#c8f25b">## Ownership</text>
+          <rect x="746" y="158" width="300" height="8" rx="4" fill="#252b35"/>
+          <rect x="746" y="174" width="232" height="8" rx="4" fill="#252b35"/>
+          <rect x="746" y="198" width="364" height="78" rx="8" fill="#0a0c0f" stroke="#252b35"/>
+          <text font-family="'JetBrains Mono',Consolas,monospace" font-size="13">
+            <tspan x="762" y="226" fill="#78afff">let</tspan><tspan fill="#e9ecf0"> s1 = </tspan><tspan fill="#f4be57">String</tspan><tspan fill="#e9ecf0">::from(</tspan><tspan fill="#c8f25b">"hub"</tspan><tspan fill="#e9ecf0">);</tspan>
+            <tspan x="762" y="252" fill="#78afff">let</tspan><tspan fill="#e9ecf0"> s2 = s1; </tspan><tspan fill="#5a6472">// move</tspan>
+          </text>
+
+          <!-- ilustracao: progresso -->
+          <rect x="934" y="252" width="222" height="100" rx="12" fill="#1a1f27" stroke="#3a4350"/>
+          <rect x="934" y="270" width="3" height="64" fill="#c8f25b"/>
+          <text x="954" y="282" font-family="'Hanken Grotesk','Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="500" fill="#8d96a3">rust-basics</text>
+          <text x="1134" y="284" text-anchor="end" font-family="'JetBrains Mono',Consolas,monospace" font-size="20" font-weight="600" fill="#e9ecf0">68%</text>
+          <rect x="954" y="302" width="180" height="6" rx="3" fill="#252b35"/>
+          <rect x="954" y="302" width="122" height="6" rx="3" fill="#c8f25b"/>
+          <text x="954" y="334" font-family="'JetBrains Mono',Consolas,monospace" font-size="12" fill="#8d96a3">11/16 subtópicos</text>
+        </g>
+      </svg>
+      <figcaption class="banner-bar">
+        <p>Banner do README, 1200 × 400, SVG autocontido com cores fixas e fontes com fallback.</p>
+        <div class="acts">
+          <button class="btn" type="button" id="dl-banner">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10"/></svg>
+            Baixar .svg
+          </button>
+          <button class="btn primary" type="button" id="copy-banner">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>
+            Copiar SVG
+          </button>
+        </div>
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- Conceitos -->
+  <section aria-labelledby="concepts-h">
+    <h2 id="concepts-h">Três caminhos para o símbolo</h2>
+    <p class="sec-lead">Cada conceito usa só três tons: texto, um cinza estrutural e o lime elétrico, sempre no ponto de foco. Na versão clara o lime vira <code>#4a6b00</code> para manter 5,7:1 de contraste no README em modo claro.</p>
+
+    <article class="concept recommended" data-mark="mark-a">
+      <div class="concept-meta">
+        <h3><small>Conceito A · recomendado</small>Hub modular</h3>
+        <p>Seis nós num hexágono preciso e um nó central lime que distribui as conexões. Lê como grafo de conhecimento e como hub de provedores de IA ao mesmo tempo.</p>
+        <button class="btn" type="button" data-favicon>Usar como favicon desta aba</button>
+      </div>
+      <div class="stage">
+        <div class="sizes" aria-label="Tamanhos do ícone">
+          <div class="size"><svg width="64" height="64" aria-hidden="true"><use href="#mark-a"/></svg><span>64</span></div>
+          <div class="size"><svg width="32" height="32" aria-hidden="true"><use href="#mark-a"/></svg><span>32</span></div>
+          <div class="size"><svg width="16" height="16" aria-hidden="true"><use href="#mark-a"/></svg><span>16</span></div>
+        </div>
+        <div class="avatar"><div class="tile"><svg aria-hidden="true"><use href="#mark-a"/></svg></div><span>avatar 120</span></div>
+        <div class="lockups">
+          <figure class="lk bg0"><span class="lockup"><svg aria-hidden="true"><use href="#mark-a"/></svg><span class="brand">Estudos<span>Hub</span></span></span><figcaption>#0a0c0f · fundo</figcaption></figure>
+          <figure class="lk bg1"><span class="lockup"><svg aria-hidden="true"><use href="#mark-a"/></svg><span class="brand">Estudos<span>Hub</span></span></span><figcaption>#11141a · superfície</figcaption></figure>
+          <figure class="lk bg2 on-light"><span class="lockup"><svg aria-hidden="true"><use href="#mark-a"/></svg><span class="brand">Estudos<span>Hub</span></span></span><figcaption>#f5f7fa · README claro</figcaption></figure>
+        </div>
+      </div>
+    </article>
+
+    <article class="concept" data-mark="mark-b">
+      <div class="concept-meta">
+        <h3><small>Conceito B</small>Caderno e terminal</h3>
+        <p>Um caderno com lombada e, na página ativa, o prompt de terminal. Fala diretamente com quem estuda programação dentro de arquivos Markdown.</p>
+        <button class="btn" type="button" data-favicon>Usar como favicon desta aba</button>
+      </div>
+      <div class="stage">
+        <div class="sizes" aria-label="Tamanhos do ícone">
+          <div class="size"><svg width="64" height="64" aria-hidden="true"><use href="#mark-b"/></svg><span>64</span></div>
+          <div class="size"><svg width="32" height="32" aria-hidden="true"><use href="#mark-b"/></svg><span>32</span></div>
+          <div class="size"><svg width="16" height="16" aria-hidden="true"><use href="#mark-b"/></svg><span>16</span></div>
+        </div>
+        <div class="avatar"><div class="tile"><svg aria-hidden="true"><use href="#mark-b"/></svg></div><span>avatar 120</span></div>
+        <div class="lockups">
+          <figure class="lk bg0"><span class="lockup"><svg aria-hidden="true"><use href="#mark-b"/></svg><span class="brand">Estudos<span>Hub</span></span></span><figcaption>#0a0c0f · fundo</figcaption></figure>
+          <figure class="lk bg1"><span class="lockup"><svg aria-hidden="true"><use href="#mark-b"/></svg><span class="brand">Estudos<span>Hub</span></span></span><figcaption>#11141a · superfície</figcaption></figure>
+          <figure class="lk bg2 on-light"><span class="lockup"><svg aria-hidden="true"><use href="#mark-b"/></svg><span class="brand">Estudos<span>Hub</span></span></span><figcaption>#f5f7fa · README claro</figcaption></figure>
+        </div>
+      </div>
+    </article>
+
+    <article class="concept" data-mark="mark-c">
+      <div class="concept-meta">
+        <h3><small>Conceito C</small>Monograma EH</h3>
+        <p>E e H construídos em módulos de 4 px. A barra lime atravessa as duas letras e vira o conector: é o hub literal entre o estudo e a prática.</p>
+        <button class="btn" type="button" data-favicon>Usar como favicon desta aba</button>
+      </div>
+      <div class="stage">
+        <div class="sizes" aria-label="Tamanhos do ícone">
+          <div class="size"><svg width="64" height="64" aria-hidden="true"><use href="#mark-c"/></svg><span>64</span></div>
+          <div class="size"><svg width="32" height="32" aria-hidden="true"><use href="#mark-c"/></svg><span>32</span></div>
+          <div class="size"><svg width="16" height="16" aria-hidden="true"><use href="#mark-c"/></svg><span>16</span></div>
+        </div>
+        <div class="avatar"><div class="tile"><svg aria-hidden="true"><use href="#mark-c"/></svg></div><span>avatar 120</span></div>
+        <div class="lockups">
+          <figure class="lk bg0"><span class="lockup"><svg aria-hidden="true"><use href="#mark-c"/></svg><span class="brand">Estudos<span>Hub</span></span></span><figcaption>#0a0c0f · fundo</figcaption></figure>
+          <figure class="lk bg1"><span class="lockup"><svg aria-hidden="true"><use href="#mark-c"/></svg><span class="brand">Estudos<span>Hub</span></span></span><figcaption>#11141a · superfície</figcaption></figure>
+          <figure class="lk bg2 on-light"><span class="lockup"><svg aria-hidden="true"><use href="#mark-c"/></svg><span class="brand">Estudos<span>Hub</span></span></span><figcaption>#f5f7fa · README claro</figcaption></figure>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <!-- Tokens -->
+  <section aria-labelledby="tokens-h">
+    <h2 id="tokens-h">Tokens Precision Dark</h2>
+    <p class="sec-lead">Clique numa cor para copiar o hex. O lime é raro de propósito: aparece só onde está a ação ou o progresso.</p>
+    <div class="tokens" id="tokens"></div>
+
+    <div class="type">
+      <div class="type-card">
+        <h3>Hanken Grotesk</h3>
+        <p>Interface, títulos e wordmark. 400, 500, 600 e 700, números tabulares.</p>
+        <ul class="scale">
+          <li><span>display</span><span class="t-display">Estudos<span style="color:var(--ac)">Hub</span></span></li>
+          <li><span>título</span><span class="t-h">Base do Rust e Cargo</span></li>
+          <li><span>corpo</span><span class="t-b">Explique ownership com uma analogia e me teste logo depois.</span></li>
+          <li><span>apoio</span><span class="t-s">Última sessão há 2 dias · 11 de 16 subtópicos</span></li>
+        </ul>
+      </div>
+      <div class="type-card">
+        <h3>JetBrains Mono</h3>
+        <p>Código, métricas, atalhos e rótulos técnicos. 400, 500 e 600.</p>
+        <ul class="scale">
+          <li><span>código</span><span class="t-m"><b>fn</b> main() { println!("hub"); }</span></li>
+          <li><span>métrica</span><span class="t-m">135ms · 78% · 7/9</span></li>
+          <li><span>atalho</span><span><span class="kbd">Ctrl</span> <span class="kbd">K</span> <span class="kbd">Enter</span></span></li>
+          <li><span>bloco</span><span class="t-m">:::eval · code_full · read-only</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>EstudosHub · identidade Precision Dark</span>
+    <a href="02-componentes-estudoshub.html">Ver componentes →</a>
+  </footer>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  const toastEl = document.getElementById('toast');
+  let tId;
+  const toast = (msg) => {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(tId);
+    tId = setTimeout(() => toastEl.classList.remove('show'), 2200);
+  };
+  const copy = async (text) => {
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch {
+      const ta = Object.assign(document.createElement('textarea'), { value: text });
+      ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand('copy'); ta.remove(); return ok;
+    }
+  };
+
+  // header com separacao ao rolar
+  const top = document.getElementById('top');
+  addEventListener('scroll', () => top.classList.toggle('scrolled', scrollY > 8), { passive: true });
+
+  // banner: copiar e baixar
+  const bannerSource = () => '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    new XMLSerializer().serializeToString(document.getElementById('banner-svg'));
+  document.getElementById('copy-banner').addEventListener('click', async () => {
+    toast(await copy(bannerSource()) ? 'SVG do banner copiado' : 'Não foi possível copiar');
+  });
+  document.getElementById('dl-banner').addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([bannerSource()], { type: 'image/svg+xml' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: 'estudoshub-banner.svg' });
+    a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  // favicon ao vivo a partir do simbolo
+  const markToSVG = (id) => {
+    const body = document.getElementById(id).innerHTML
+      .replace(/class="m-tx"/g, 'fill="#e9ecf0"').replace(/class="m-ac"/g, 'fill="#c8f25b"').replace(/class="m-mu"/g, 'fill="#5a6472"')
+      .replace(/class="s-tx"/g, 'stroke="#e9ecf0"').replace(/class="s-ac"/g, 'stroke="#c8f25b"').replace(/class="s-mu"/g, 'stroke="#5a6472"');
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#0a0c0f"/><g transform="translate(3 3) scale(.8125)">${body}</g></svg>`;
+  };
+  document.querySelectorAll('[data-favicon]').forEach(btn => btn.addEventListener('click', () => {
+    const id = btn.closest('[data-mark]').dataset.mark;
+    document.getElementById('favicon').href = 'data:image/svg+xml,' + encodeURIComponent(markToSVG(id));
+    toast('Favicon atualizado: olhe a aba do navegador');
+  }));
+
+  // swatches
+  const tokens = [
+    ['--bg', '#0a0c0f', 'Obsidiana'], ['--s1', '#11141a', 'Superfície'], ['--s2', '#1a1f27', 'Elevação'],
+    ['--line', '#252b35', 'Borda'], ['--tx', '#e9ecf0', 'Texto'], ['--mu', '#8d96a3', 'Secundário'],
+    ['--ac', '#c8f25b', 'Lime assinatura'], ['--p', '#78afff', 'Estudando'], ['--c', '#f4be57', 'Praticando'],
+    ['--f', '#ff8f70', 'Revisão urgente'], ['light ac', '#4a6b00', 'Lime no claro']
+  ];
+  const wrap = document.getElementById('tokens');
+  tokens.forEach(([name, hex, label]) => {
+    const b = document.createElement('button');
+    b.className = 'sw'; b.type = 'button';
+    b.setAttribute('aria-label', `Copiar ${hex} (${label})`);
+    b.innerHTML = `<i style="background:${hex}"></i><b>${label}</b><code>${name} · ${hex}</code>`;
+    b.addEventListener('click', async () => {
+      if (await copy(hex)) {
+        b.classList.add('copied'); toast(`${hex} copiado`);
+        setTimeout(() => b.classList.remove('copied'), 1400);
+      }
+    });
+    wrap.appendChild(b);
+  });
+})();
+</script>
+</body>
+</html>
