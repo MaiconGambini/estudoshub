@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EstudosHub · Proposta de marca</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0c0f'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23c8f25b'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#0a0c0f;--s1:#11141a;--s2:#1a1f27;--line:#252b35;--line-h:#3a4350;
+  --tx:#e9ecf0;--mu:#8d96a3;--ac:#c8f25b;--p:#78afff;--c:#f4be57;--f:#ff8f70;
+  --ease:cubic-bezier(0.22,1,0.36,1);
+  --sans:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"Cascadia Code",Consolas,monospace;
+  --mk-tx:#e9ecf0;--mk-ac:#c8f25b;--mk-mu:#5a6472;
+}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color-scheme:dark}
+body{font-family:var(--sans);font-size:1rem;line-height:1.55;color:var(--tx);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;min-height:100vh;display:flex;flex-direction:column;
+  background:
+    radial-gradient(60rem 30rem at 85% -10%,rgba(200,242,91,.07),transparent 60%),
+    radial-gradient(circle at 1px 1px,#141820 1px,transparent 0) 0 0/24px 24px,
+    var(--bg)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+.m-tx{fill:var(--mk-tx)}.m-ac{fill:var(--mk-ac)}.s-ac{stroke:var(--mk-ac)}.s-mu{stroke:var(--mk-mu)}
+.brand{font-weight:700;font-size:24px;letter-spacing:-0.04em;line-height:1}
+.brand span{color:var(--ac)}
+
+header{display:flex;align-items:center;gap:10px;padding:22px clamp(20px,5vw,64px)}
+header svg{width:30px;height:30px}
+header .ver{margin-left:auto;font:500 .875rem/1 var(--mono);color:var(--mu)}
+
+main{flex:1;width:100%;max-width:1200px;margin:0 auto;padding:clamp(40px,8vw,96px) clamp(20px,5vw,64px) 64px}
+.hero{display:grid;grid-template-columns:auto 1fr;gap:clamp(20px,4vw,48px);align-items:center}
+.big-mark{width:clamp(96px,14vw,176px);height:auto;animation:in .9s var(--ease) both}
+.big-mark .spoke{stroke-dasharray:14;stroke-dashoffset:14;animation:draw .9s .3s var(--ease) forwards}
+h1{font-size:clamp(3.25rem,8.4vw,7.5rem);line-height:.9;letter-spacing:-0.06em;font-weight:700;animation:in .9s .08s var(--ease) both}
+h1 span{color:var(--ac)}
+.lede{margin-top:28px;max-width:58ch;color:var(--mu);font-size:1.125rem;animation:in .9s .16s var(--ease) both}
+.lede b{color:var(--tx);font-weight:600}
+
+.docs{margin-top:clamp(48px,7vw,88px);display:grid;grid-template-columns:1.15fr 1fr;gap:16px}
+.doc{position:relative;display:flex;flex-direction:column;gap:22px;padding:24px;border:1px solid var(--line);border-radius:16px;background:var(--s1);text-decoration:none;color:inherit;overflow:hidden;transition:border-color .18s var(--ease),transform .24s var(--ease),background-color .18s var(--ease)}
+.doc::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--bar);transform:scaleY(0);transform-origin:top;transition:transform .28s var(--ease)}
+.doc:hover{border-color:var(--line-h);background:var(--s2);transform:translateY(-3px)}
+.doc:hover::before,.doc:focus-visible::before{transform:scaleY(1)}
+.doc .file{font:500 .875rem/1 var(--mono);color:var(--mu)}
+.doc h2{font-size:1.75rem;letter-spacing:-0.035em;line-height:1.1;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.doc h2 .arr{font-weight:500;color:var(--mu);transition:transform .2s var(--ease),color .2s var(--ease)}
+.doc:hover h2 .arr{transform:translateX(4px);color:var(--bar)}
+.doc p{color:var(--mu)}
+.doc ul{list-style:none;padding:0;display:grid;gap:8px;margin-top:auto;padding-top:18px;border-top:1px solid var(--line)}
+.doc li{display:flex;gap:10px;font-size:.875rem}
+.doc li::before{content:"";width:6px;height:6px;border-radius:1.5px;background:var(--bar);margin-top:.55em;flex:none}
+
+.preview{height:128px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;gap:28px}
+.preview svg{flex:none}
+.p-ui{width:100%;height:100%;padding:16px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.p-ui i{border-radius:8px;background:var(--s1);border:1px solid var(--line);position:relative;overflow:hidden}
+.p-ui i::after{content:"";position:absolute;left:12px;right:12px;bottom:14px;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--k) var(--v),#252b35 0)}
+.p-ui i:nth-child(1){--k:var(--ac);--v:68%;border-color:var(--ac);background:var(--s2)}
+.p-ui i:nth-child(2){--k:var(--p);--v:34%}
+.p-ui i:nth-child(3){--k:var(--c);--v:52%}
+
+.decisions{margin-top:72px;display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-top:1px solid var(--line)}
+.decisions div{padding:22px 24px 0 0}
+.decisions div + div{padding-left:24px;border-left:1px solid var(--line)}
+.decisions h3{font-size:1rem;font-weight:700}
+.decisions p{color:var(--mu);font-size:.875rem;margin-top:6px;max-width:36ch}
+.decisions code{font-family:var(--mono);color:var(--tx)}
+
+footer{padding:24px clamp(20px,5vw,64px);border-top:1px solid var(--line);color:var(--mu);font-size:.875rem;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+footer code{font-family:var(--mono)}
+
+@keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes draw{to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}.big-mark .spoke{stroke-dashoffset:0}}
+@media (max-width:860px){
+  .hero{grid-template-columns:1fr}
+  .docs,.decisions{grid-template-columns:1fr}
+  .decisions div + div{padding-left:0;border-left:0;border-top:1px solid var(--line);margin-top:20px}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="mark-a" viewBox="0 0 32 32">
+      <path class="s-mu" fill="none" stroke-width="1.5" stroke-linejoin="round" d="M16 5 25.5 10.5V21.5L16 27 6.5 21.5V10.5Z"/>
+      <path class="s-ac" fill="none" stroke-width="2" stroke-linecap="round" d="M16 16V5M16 16 25.5 21.5M16 16 6.5 21.5"/>
+      <circle class="m-tx" cx="16" cy="5" r="2.5"/><circle class="m-tx" cx="25.5" cy="10.5" r="2.5"/><circle class="m-tx" cx="25.5" cy="21.5" r="2.5"/>
+      <circle class="m-tx" cx="16" cy="27" r="2.5"/><circle class="m-tx" cx="6.5" cy="21.5" r="2.5"/><circle class="m-tx" cx="6.5" cy="10.5" r="2.5"/>
+      <circle class="m-ac" cx="16" cy="16" r="4.5"/>
+    </symbol>
+    <symbol id="mark-b" viewBox="0 0 32 32">
+      <rect x="5" y="4" width="22" height="24" rx="3" fill="none" stroke="#e9ecf0" stroke-width="2"/>
+      <path d="M10 4v24" stroke="#e9ecf0" stroke-width="2"/>
+      <path d="M14 11.5 18.5 16 14 20.5" fill="none" stroke="#c8f25b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M20.5 21h3" stroke="#c8f25b" stroke-width="2.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="mark-c" viewBox="0 0 32 32">
+      <g fill="#e9ecf0"><rect x="4" y="6" width="4" height="20"/><rect x="4" y="6" width="9" height="4"/><rect x="4" y="22" width="9" height="4"/><rect x="17" y="6" width="4" height="20"/><rect x="24" y="6" width="4" height="20"/></g>
+      <rect x="8" y="14" width="16" height="4" fill="#c8f25b"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header>
+  <svg aria-hidden="true"><use href="#mark-a"/></svg>
+  <span class="brand">Estudos<span>Hub</span></span>
+  <span class="ver">proposta de marca · v1</span>
+</header>
+
+<main>
+  <div class="hero">
+    <svg class="big-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <path class="s-mu" fill="none" stroke-width="1.5" stroke-linejoin="round" d="M16 5 25.5 10.5V21.5L16 27 6.5 21.5V10.5Z"/>
+      <path class="s-ac spoke" fill="none" stroke-width="2" stroke-linecap="round" d="M16 16V5"/>
+      <path class="s-ac spoke" fill="none" stroke-width="2" stroke-linecap="round" d="M16 16 25.5 21.5"/>
+      <path class="s-ac spoke" fill="none" stroke-width="2" stroke-linecap="round" d="M16 16 6.5 21.5"/>
+      <circle class="m-tx" cx="16" cy="5" r="2.5"/><circle class="m-tx" cx="25.5" cy="10.5" r="2.5"/><circle class="m-tx" cx="25.5" cy="21.5" r="2.5"/>
+      <circle class="m-tx" cx="16" cy="27" r="2.5"/><circle class="m-tx" cx="6.5" cy="21.5" r="2.5"/><circle class="m-tx" cx="6.5" cy="10.5" r="2.5"/>
+      <circle class="m-ac" cx="16" cy="16" r="4.5"/>
+    </svg>
+    <h1>Estudos<span>Hub</span></h1>
+  </div>
+  <p class="lede">Identidade visual e acabamento de componentes no estilo <b>Precision Dark</b>: obsidiana fria, bordas de 1 px e um único lime elétrico para ação e progresso. A arquitetura do app (Hub, Sala de 3 colunas, abas) não muda.</p>
+
+  <div class="docs">
+    <a class="doc" href="01-logos-e-marca.html" style="--bar:var(--ac)">
+      <div class="preview" aria-hidden="true">
+        <svg width="56" height="56"><use href="#mark-a"/></svg>
+        <svg width="56" height="56"><use href="#mark-b"/></svg>
+        <svg width="56" height="56"><use href="#mark-c"/></svg>
+      </div>
+      <span class="file">01-logos-e-marca.html</span>
+      <h2>Logos e marca <span class="arr">→</span></h2>
+      <p>Três símbolos, lockups em três fundos, avatar do GitHub e o banner do README pronto para copiar.</p>
+      <ul>
+        <li>Teste de favicon ao vivo em 16 px</li>
+        <li>Versão clara com lime ajustado para 5,7:1</li>
+        <li>Tokens clicáveis e escala tipográfica</li>
+      </ul>
+    </a>
+    <a class="doc" href="02-componentes-estudoshub.html" style="--bar:var(--p)">
+      <div class="preview" aria-hidden="true"><div class="p-ui"><i></i><i></i><i></i></div></div>
+      <span class="file">02-componentes-estudoshub.html</span>
+      <h2>Componentes <span class="arr">→</span></h2>
+      <p>Specimen interativo de topbar, controles, roadmap, cards do Hub e da Sala, composer e toasts.</p>
+      <ul>
+        <li>Quiz, :::eval e desafio code_full funcionando</li>
+        <li>Pills de domínio com quatro estados</li>
+        <li>Teclado e foco acessíveis em tudo</li>
+      </ul>
+    </a>
+  </div>
+
+  <div class="decisions">
+    <div><h3>Lime é raro</h3><p>Aparece só no nó central, no botão primário e no que já foi dominado. Se tudo brilha, nada orienta.</p></div>
+    <div><h3>Duas fontes, papéis fixos</h3><p><code>Hanken Grotesk</code> para interface e marca, <code>JetBrains Mono</code> para código, caminhos e métricas.</p></div>
+    <div><h3>Símbolo recomendado: Hub modular</h3><p>Lê como grafo de conhecimento e como hub de provedores, e continua nítido em 16 px.</p></div>
+  </div>
+</main>
+
+<footer>
+  <span>Protótipo standalone · nenhum arquivo de <code>frontend/</code> ou <code>backend/</code> foi alterado</span>
+  <span>EstudosHub · sistema visual Precision Dark</span>
+</footer>
+</body>
+</html>
