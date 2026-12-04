@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EstudosHub · Componentes Precision Dark</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0c0f'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23c8f25b'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#0a0c0f;--s1:#11141a;--s2:#1a1f27;--s3:#222934;
+  --line:#252b35;--line-h:#3a4350;
+  --tx:#e9ecf0;--mu:#8d96a3;--dim:#7a8390;
+  --ac:#c8f25b;--on-ac:#0a0c0f;
+  --p:#78afff;--c:#f4be57;--f:#ff8f70;
+  --ease:cubic-bezier(0.22,1,0.36,1);
+  --sans:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"Cascadia Code",Consolas,monospace;
+  --mk-tx:#e9ecf0;--mk-ac:#c8f25b;--mk-mu:#5a6472;
+  --text-sm:0.8125rem;--text-body:0.9375rem;--text-heading:1.75rem;
+}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color-scheme:dark;scroll-behavior:smooth}
+body{font-family:var(--sans);font-size:var(--text-body);line-height:1.55;color:var(--tx);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+code,.mono{font-family:var(--mono)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.m-tx{fill:var(--mk-tx)}.m-ac{fill:var(--mk-ac)}.s-ac{stroke:var(--mk-ac)}.s-mu{stroke:var(--mk-mu)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+
+/* ---------- layout do specimen ---------- */
+.page{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
+.side{position:sticky;top:0;height:100vh;padding:24px 20px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:28px}
+.side ol{list-style:none;padding:0;display:grid;gap:2px}
+.side ol a{display:flex;gap:10px;text-decoration:none;color:var(--mu);font-size:var(--text-sm);font-weight:500;padding:8px 10px;border-radius:8px;transition:color .16s var(--ease),background-color .16s var(--ease)}
+.side ol a span{font-family:var(--mono);color:var(--dim)}
+.side ol a:hover{color:var(--tx);background:var(--s1)}
+.side ol a.on{color:var(--tx);background:var(--s1)}
+.side ol a.on span{color:var(--ac)}
+.side .back{margin-top:auto;font-size:var(--text-sm);color:var(--mu);text-decoration:none}
+.side .back:hover{color:var(--tx)}
+.content{padding:0 clamp(20px,4vw,56px) 120px;max-width:1180px;min-width:0}
+.head{padding:72px 0 24px}
+.head h1{font-size:clamp(2.75rem,6vw,5.25rem);line-height:.95;letter-spacing:-0.055em;font-weight:700;max-width:14ch}
+.head h1 span{color:var(--ac)}
+.head p{color:var(--mu);margin-top:18px;max-width:60ch}
+.sec{padding-top:80px;scroll-margin-top:16px}
+.sec > h2{font-size:var(--text-heading);letter-spacing:-0.035em;line-height:1.1}
+.sec > h2 span{font:500 var(--text-body)/1 var(--mono);color:var(--dim);margin-right:12px;letter-spacing:0;vertical-align:middle}
+.sec > p{color:var(--mu);margin-top:8px;max-width:64ch}
+.stage{margin-top:24px;padding:28px;border:1px dashed #1f242c;border-radius:20px;background:radial-gradient(circle at 1px 1px,#161a21 1px,transparent 0) 0 0/20px 20px}
+.stage + .stage{margin-top:16px}
+.stage-label{font:500 var(--text-sm)/1 var(--mono);color:var(--dim);margin-bottom:16px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+
+/* ---------- primitivos ---------- */
+.brand{font-weight:700;font-size:24px;letter-spacing:-0.04em;line-height:1}
+.brand span{color:var(--ac)}
+.lockup{display:inline-flex;align-items:center;gap:10px;text-decoration:none}
+.lockup svg{width:28px;height:28px}
+
+.card{background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:20px;position:relative}
+.energy{overflow:hidden}
+.energy::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--bar,var(--ac))}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:10px;font-weight:600;font-size:var(--text-sm);cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--tx);white-space:nowrap;transition:background-color .16s var(--ease),border-color .16s var(--ease),color .16s var(--ease),transform .16s var(--ease)}
+.btn:hover{border-color:var(--line-h);background:var(--s2)}
+.btn:active{transform:scale(.97)}
+.btn svg{width:16px;height:16px;flex:none}
+.btn.primary{background:var(--ac);border-color:var(--ac);color:var(--on-ac);min-height:44px}
+.btn.primary:hover{background:#d4f775}
+.btn.sm{min-height:34px;padding:0 12px}
+.btn.icon{width:40px;padding:0}
+.btn:disabled{opacity:.42;cursor:not-allowed;transform:none}
+.btn.primary:disabled:hover{background:var(--ac)}
+.btn[aria-pressed="true"]{border-color:var(--ac);color:var(--ac);background:var(--s2)}
+
+.seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--mu);font-weight:600;font-size:var(--text-sm);padding:8px 14px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background-color .16s var(--ease),color .16s var(--ease)}
+.seg button:hover{color:var(--tx)}
+.seg button[aria-selected="true"],.seg button[aria-checked="true"]{background:var(--s3);color:var(--ac)}
+
+.field{display:grid;gap:6px}
+.field label{font-size:var(--text-sm);color:var(--mu);font-weight:500}
+.input,.select,.textarea{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:40px;width:100%;transition:border-color .16s var(--ease)}
+.input:hover,.select:hover,.textarea:hover{border-color:var(--line-h)}
+.input:focus,.select:focus,.textarea:focus{outline:2px solid var(--ac);outline-offset:0;border-color:transparent}
+.input::placeholder,.textarea::placeholder{color:var(--dim)}
+.select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%238d96a3' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:16px;padding-right:34px}
+.textarea{resize:vertical;min-height:84px;line-height:1.5}
+
+.chip{border:1px solid var(--line);background:var(--s1);color:var(--mu);border-radius:999px;padding:7px 14px;font-size:var(--text-sm);font-weight:500;cursor:pointer;transition:border-color .16s var(--ease),color .16s var(--ease),background-color .16s var(--ease)}
+.chip:hover{color:var(--tx);border-color:var(--line-h)}
+.chip[aria-pressed="true"]{background:var(--s2);border-color:var(--ac);color:var(--tx)}
+.snip{border:1px dashed var(--line-h);background:transparent;color:var(--tx);border-radius:8px;padding:6px 10px;font:500 var(--text-sm)/1.2 var(--mono);cursor:pointer;transition:border-color .16s var(--ease),color .16s var(--ease)}
+.snip:hover{border-color:var(--ac);color:var(--ac)}
+
+.pill{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:4px 10px 4px 9px;font-size:var(--text-sm);font-weight:600;border:1px solid var(--line);background:var(--bg);color:var(--mu);white-space:nowrap}
+.pill::before{content:"";width:7px;height:7px;border-radius:2px;background:currentColor}
+.pill.novo{color:var(--mu)}
+.pill.novo::before{background:transparent;box-shadow:inset 0 0 0 1.5px var(--dim)}
+.pill.est{color:var(--p);border-color:rgba(120,175,255,.28);background:rgba(120,175,255,.07)}
+.pill.pra{color:var(--c);border-color:rgba(244,190,87,.28);background:rgba(244,190,87,.07)}
+.pill.dom{color:var(--ac);border-color:rgba(200,242,91,.28);background:rgba(200,242,91,.07)}
+.pill.rev{color:var(--f);border-color:rgba(255,143,112,.32);background:rgba(255,143,112,.08)}
+
+.bar{height:6px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:4px;background:var(--bar,var(--ac));width:var(--v);transition:width .6s var(--ease)}
+.label{font-size:var(--text-sm);color:var(--mu)}
+.num{font-family:var(--mono);font-weight:600}
+
+/* ---------- 1. topbar ---------- */
+.app{border:1px solid var(--line);border-radius:16px;background:var(--bg);overflow:hidden}
+.topbar{display:flex;align-items:center;gap:18px;padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.crumbs{display:flex;align-items:center;gap:8px;font-size:var(--text-sm);color:var(--mu);padding-left:18px;border-left:1px solid var(--line);min-height:28px}
+.crumbs a{text-decoration:none;transition:color .16s var(--ease)}
+.crumbs a:hover{color:var(--tx)}
+.crumbs .sep{color:var(--dim)}
+.crumbs [aria-current]{color:var(--tx);font-weight:600}
+.topbar .acts{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.providers{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--s1);flex-wrap:wrap}
+.providers .seg button{font-family:var(--mono);font-weight:500}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
+.dot.ok{background:var(--ac)}
+.dot.warn{background:var(--c)}
+.prov-meta{margin-left:auto;font:500 var(--text-sm)/1 var(--mono);color:var(--mu)}
+.prov-meta b{color:var(--tx);font-weight:500}
+.spin{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ---------- 3. roadmap ---------- */
+.tree{list-style:none;padding:0;display:grid;gap:8px;max-width:620px}
+.mod{border:1px solid var(--line);border-radius:12px;background:var(--s1);overflow:hidden}
+.mod > button{all:unset;box-sizing:border-box;cursor:pointer;width:100%;display:flex;align-items:center;gap:12px;padding:14px 16px;transition:background-color .16s var(--ease)}
+.mod > button:hover{background:var(--s2)}
+.mod > button:focus-visible{outline:2px solid var(--ac);outline-offset:-2px;border-radius:12px}
+.mod > button .chev{width:16px;height:16px;color:var(--mu);transition:transform .2s var(--ease)}
+.mod > button[aria-expanded="true"] .chev{transform:rotate(90deg)}
+.mod-title{font-weight:600;flex:1}
+.mod-title span{font-family:var(--mono);color:var(--mu);font-weight:500;margin-right:6px}
+.mod-count{font:500 var(--text-sm)/1 var(--mono);color:var(--mu)}
+.subs{list-style:none;padding:0 10px 10px 38px;display:grid;gap:4px}
+.subs[hidden]{display:none}
+.sub{all:unset;box-sizing:border-box;cursor:pointer;width:100%;display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid transparent;border-radius:10px;transition:background-color .16s var(--ease),border-color .16s var(--ease)}
+.sub:hover{background:var(--s2)}
+.sub:focus-visible{outline:2px solid var(--ac);outline-offset:0}
+.sub[aria-current="step"]{background:var(--s2);border-color:var(--ac)}
+.sub .n{font:500 var(--text-sm)/1 var(--mono);color:var(--mu);width:28px}
+.sub[aria-current="step"] .n{color:var(--ac)}
+.sub .t{flex:1}
+
+/* ---------- 4. hub ---------- */
+.hero{display:grid;grid-template-columns:auto 1fr;gap:28px;padding:28px}
+.ring{position:relative;width:132px;height:132px}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:8}
+.ring .trk{stroke:var(--line)}
+.ring .val{stroke:var(--ac);stroke-linecap:butt;transition:stroke-dashoffset .8s var(--ease)}
+.ring div{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.ring b{font:600 28px/1 var(--mono);letter-spacing:-0.03em}
+.ring small{font-size:var(--text-sm);color:var(--mu);margin-top:4px}
+.hero-top{display:flex;align-items:flex-start;gap:12px;justify-content:space-between;flex-wrap:wrap}
+.hero h3{font-size:var(--text-heading);letter-spacing:-0.035em;line-height:1.05}
+.hero h3 + p{color:var(--mu);margin-top:6px}
+.paths{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:20px}
+.path{background:var(--bg);padding:14px 16px;display:grid;gap:4px}
+.path .label{display:flex;align-items:center;gap:6px}
+.path .label svg{width:14px;height:14px}
+.path code{font-size:var(--text-sm);color:var(--tx);overflow-wrap:anywhere}
+.path.ro code{color:var(--mu)}
+.hero-foot{display:flex;align-items:center;gap:16px;margin-top:20px;flex-wrap:wrap}
+.hero-foot .label b{color:var(--tx);font-weight:600}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.study{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:14px;background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:20px;transition:border-color .16s var(--ease),background-color .16s var(--ease),transform .2s var(--ease)}
+.study:hover{border-color:var(--line-h);transform:translateY(-2px)}
+.study:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.study[aria-pressed="true"]{background:var(--s2);border-color:var(--ac)}
+.study h4{font-size:var(--text-body);font-weight:700;letter-spacing:-0.01em}
+.study .label{display:flex;justify-content:space-between}
+.study.new{border-style:dashed;align-items:center;justify-content:center;color:var(--mu);font-weight:600}
+.study.new:hover{color:var(--ac);border-color:var(--ac)}
+
+/* ---------- 5. sala ---------- */
+.quiz h3,.eval h3,.task h3{font-size:var(--text-body);font-weight:700}
+.q-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.q-head .label{font-family:var(--mono)}
+.q-text{font-size:var(--text-body);font-weight:500;margin-bottom:16px}
+.q-text code{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:.92em}
+.opts{display:grid;gap:8px}
+.opt{all:unset;box-sizing:border-box;cursor:pointer;display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);transition:border-color .16s var(--ease),background-color .16s var(--ease)}
+.opt:hover{border-color:var(--line-h)}
+.opt:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.opt .k{font:600 var(--text-sm)/1.5 var(--mono);color:var(--mu);width:18px;flex:none}
+.opt[aria-checked="true"]{background:var(--s2);border-color:var(--ac)}
+.opt[aria-checked="true"] .k{color:var(--ac)}
+.opt.right{border-color:var(--ac);background:rgba(200,242,91,.08)}
+.opt.right .k{color:var(--ac)}
+.opt.wrong{border-color:var(--f);background:rgba(255,143,112,.08)}
+.opt.wrong .k{color:var(--f)}
+.quiz.locked .opt{cursor:default}
+.q-foot{display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
+.verdict{font-weight:600;font-size:var(--text-sm)}
+.verdict.ok{color:var(--ac)}.verdict.no{color:var(--f)}
+details.draft{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+details.draft summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;font-size:var(--text-sm);color:var(--mu);font-weight:600}
+details.draft summary::-webkit-details-marker{display:none}
+details.draft summary svg{width:14px;height:14px;transition:transform .2s var(--ease)}
+details.draft[open] summary svg{transform:rotate(90deg)}
+details.draft summary:hover{color:var(--tx)}
+details.draft p{margin-top:10px;color:var(--mu);font-size:var(--text-sm);font-family:var(--mono);line-height:1.7;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+
+.eval{padding-left:24px}
+.eval .tag{font:500 var(--text-sm)/1 var(--mono);color:var(--ac)}
+.eval h3{margin-top:8px}
+.crit{list-style:none;padding:0;margin-top:14px;display:grid;gap:10px}
+.crit li{display:flex;gap:10px;align-items:flex-start;font-size:var(--text-body)}
+.crit svg{width:18px;height:18px;flex:none;margin-top:2px}
+.crit .ok{color:var(--tx)}
+.crit .ok svg{color:var(--ac)}
+.crit .pend{color:var(--mu)}
+.crit .pend svg{color:var(--dim)}
+.eval-sum{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:flex;align-items:center;gap:14px}
+.eval-sum .bar{flex:1}
+
+.task{padding:0;overflow:hidden}
+.task-head{padding:18px 20px;display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.task-head p{color:var(--mu);font-size:var(--text-sm);margin-top:4px;max-width:56ch}
+.task-head .mono{font-size:var(--text-sm);color:var(--mu)}
+.langbar{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--bg);border-top:1px solid var(--line);border-bottom:1px solid var(--line);font:600 var(--text-sm)/1 var(--mono)}
+.langbar .lang{color:var(--c);letter-spacing:.04em}
+.langbar .file{color:var(--mu);font-weight:500}
+.langbar .file + .file{margin-left:auto}
+.task.focus .langbar{border-top-color:var(--ac)}
+pre.code{margin:0;padding:16px 0;background:#0c0e12;font:400 var(--text-sm)/1.75 var(--mono);overflow-x:auto;counter-reset:ln}
+pre.code span.l{display:block;padding:0 18px 0 0}
+pre.code span.l::before{counter-increment:ln;content:counter(ln);display:inline-block;width:44px;padding-right:16px;text-align:right;color:var(--dim)}
+pre.code span.l.hl{background:rgba(200,242,91,.05);box-shadow:inset 2px 0 var(--ac)}
+.kw{color:var(--p)}.ty{color:var(--c)}.st{color:var(--ac)}.cm{color:var(--dim);font-style:normal}.nu{color:var(--f)}.fn{color:#e9ecf0;font-weight:500}.mc{color:#c3a6ff}
+.task.focus pre.code{min-height:320px}
+.output{display:flex;gap:10px;align-items:center;padding:12px 18px;border-top:1px solid var(--line);font:500 var(--text-sm)/1.4 var(--mono);color:var(--mu);background:var(--bg)}
+.output.ok{color:var(--ac)}
+.output .t{margin-left:auto;color:var(--mu)}
+.hint{padding:12px 18px;border-top:1px solid var(--line);font-size:var(--text-sm);color:var(--tx);background:rgba(244,190,87,.06);box-shadow:inset 3px 0 var(--c)}
+.hint[hidden]{display:none}
+.task-acts{display:flex;gap:8px;padding:14px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
+.task-acts .right{margin-left:auto}
+
+/* ---------- 6. composer etc ---------- */
+.composer{background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:10px;transition:border-color .16s var(--ease)}
+.composer:focus-within{border-color:var(--line-h)}
+.composer textarea{width:100%;background:transparent;border:0;resize:none;min-height:72px;padding:10px;line-height:1.55}
+.composer textarea:focus{outline:none}
+.composer textarea.code-mode{font-family:var(--mono);font-size:var(--text-sm);background:var(--bg);border-radius:10px}
+.composer .drop{display:none;margin:4px;padding:22px;border:1px dashed var(--line-h);border-radius:10px;text-align:center;color:var(--mu);font-size:var(--text-sm)}
+.composer.img .drop{display:block}
+.composer.img textarea{min-height:44px}
+.comp-foot{display:flex;align-items:center;gap:10px;padding-top:6px;flex-wrap:wrap}
+.comp-foot .snips{display:flex;gap:6px;flex-wrap:wrap}
+.comp-foot .send{margin-left:auto}
+.review{display:flex;align-items:center;gap:16px;padding:16px 20px;flex-wrap:wrap}
+.review .ic{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:rgba(255,143,112,.1);color:var(--f);flex:none}
+.review .ic svg{width:20px;height:20px}
+.review .txt{flex:1;min-width:220px}
+.review .txt b{font-weight:700}
+.review .txt p{color:var(--mu);font-size:var(--text-sm)}
+.review .txt p code{color:var(--tx)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.kpi{background:var(--s1);padding:18px 20px;display:grid;gap:8px;align-content:start}
+.kpi b{font:600 30px/1 var(--mono);letter-spacing:-0.04em}
+.kpi b small{font-size:var(--text-sm);color:var(--mu);font-weight:500;letter-spacing:0;margin-left:4px}
+.kpi .delta{font:500 var(--text-sm)/1 var(--mono)}
+.up{color:var(--ac)}.dn{color:var(--f)}
+
+.toasts{position:fixed;right:24px;bottom:24px;display:grid;gap:8px;z-index:50}
+.toast{display:flex;align-items:center;gap:12px;min-width:300px;max-width:380px;background:var(--s2);border:1px solid var(--line-h);border-radius:12px;padding:12px 14px;box-shadow:0 18px 40px -18px rgba(0,0,0,.8);animation:tin .28s var(--ease) both;position:relative;overflow:hidden}
+.toast::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--bar,var(--ac))}
+.toast svg{width:18px;height:18px;color:var(--bar,var(--ac));flex:none}
+.toast div{flex:1;font-size:var(--text-sm)}
+.toast div b{display:block;font-size:var(--text-body)}
+.toast div span{color:var(--mu)}
+.toast button{all:unset;cursor:pointer;color:var(--mu);padding:4px;border-radius:6px}
+.toast button:hover{color:var(--tx)}
+.toast button:focus-visible{outline:2px solid var(--ac)}
+.toast.out{animation:tout .2s var(--ease) both}
+@keyframes tin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes tout{to{opacity:0;transform:translateX(16px)}}
+
+@media (max-width:1080px){
+  .page{grid-template-columns:1fr}
+  .side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);flex-direction:row;align-items:center;flex-wrap:wrap;gap:12px}
+  .side ol{display:none}
+  .side .back{margin-top:0;margin-left:auto}
+  .cols,.grid3{grid-template-columns:1fr}
+  .kpis{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  .stage{padding:16px}
+  .hero{grid-template-columns:1fr}
+  .paths{grid-template-columns:1fr}
+  .crumbs{border-left:0;padding-left:0;width:100%}
+  .topbar .acts{margin-left:0}
+  .toasts{left:16px;right:16px}
+  .toast{min-width:0}
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="mark-a" viewBox="0 0 32 32">
+      <path class="s-mu" fill="none" stroke-width="1.5" stroke-linejoin="round" d="M16 5 25.5 10.5V21.5L16 27 6.5 21.5V10.5Z"/>
+      <path class="s-ac" fill="none" stroke-width="2" stroke-linecap="round" d="M16 16V5M16 16 25.5 21.5M16 16 6.5 21.5"/>
+      <circle class="m-tx" cx="16" cy="5" r="2.5"/><circle class="m-tx" cx="25.5" cy="10.5" r="2.5"/><circle class="m-tx" cx="25.5" cy="21.5" r="2.5"/>
+      <circle class="m-tx" cx="16" cy="27" r="2.5"/><circle class="m-tx" cx="6.5" cy="21.5" r="2.5"/><circle class="m-tx" cx="6.5" cy="10.5" r="2.5"/>
+      <circle class="m-ac" cx="16" cy="16" r="4.5"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><path d="M5 10.5 8.5 14 15 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-circle" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2.5"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 16 16"><path d="M13 6.5A5 5 0 0 0 3.6 5M3 9.5A5 5 0 0 0 12.4 11M3.5 2.5V5H6M12.5 13.5V11H10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5Z" fill="currentColor"/></symbol>
+    <symbol id="i-send" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 16 16"><path d="M6 12.5h4M6.5 14.5h3M8 1.5a4.5 4.5 0 0 0-2.6 8.2c.4.3.6.7.6 1.1v.2h4v-.2c0-.4.2-.8.6-1.1A4.5 4.5 0 0 0 8 1.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 6v4.5l3 1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-img" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="6" cy="6.5" r="1.2" fill="currentColor"/><path d="m3 12 3.5-3.5 2.5 2.5 1.5-1.5L13 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-txt" viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="page">
+  <aside class="side">
+    <a class="lockup" href="index.html" aria-label="EstudosHub, índice">
+      <svg aria-hidden="true"><use href="#mark-a"/></svg>
+      <span class="brand">Estudos<span>Hub</span></span>
+    </a>
+    <nav aria-label="Seções">
+      <ol id="toc">
+        <li><a href="#s1"><span>1</span>Topbar e provedores</a></li>
+        <li><a href="#s2"><span>2</span>Controles</a></li>
+        <li><a href="#s3"><span>3</span>Status e roadmap</a></li>
+        <li><a href="#s4"><span>4</span>Cards do Hub</a></li>
+        <li><a href="#s5"><span>5</span>Cards da Sala</a></li>
+        <li><a href="#s6"><span>6</span>Composer e sessão</a></li>
+      </ol>
+    </nav>
+    <a class="back" href="01-logos-e-marca.html">← Logos e marca</a>
+  </aside>
+
+  <main class="content">
+    <header class="head">
+      <h1>Os mesmos componentes, com acabamento <span>preciso</span>.</h1>
+      <p>Hub, Sala de 3 colunas e abas continuam exatamente como estão. Aqui muda só a pele: superfícies frias, bordas de 1 px, lime reservado para ação e progresso. Tudo é clicável.</p>
+    </header>
+
+    <!-- 1 ------------------------------------------------------------ -->
+    <section class="sec" id="s1" aria-labelledby="h1s">
+      <h2 id="h1s"><span>1</span>Topbar e brand lockup</h2>
+      <p>A barra da Sala com breadcrumb, estado do tutor e a faixa de provedores. Troque o provedor ativo ou dispare o sync.</p>
+      <div class="stage">
+        <div class="app">
+          <div class="topbar">
+            <a class="lockup" href="#s1" aria-label="EstudosHub, Hub"><svg aria-hidden="true"><use href="#mark-a"/></svg><span class="brand">Estudos<span>Hub</span></span></a>
+            <nav class="crumbs" aria-label="Breadcrumb">
+              <a href="#s4">Hub</a><span class="sep">/</span>
+              <a href="#s3" class="mono">rust-basics</a><span class="sep">/</span>
+              <span aria-current="page">02 · Ownership</span>
+            </nav>
+            <span class="pill pra">Tutor: Praticando</span>
+            <div class="acts">
+              <button class="btn sm" type="button" data-toast="Resumo da sessão gerado|7 exercícios, 78% de acurácia">Resumo</button>
+              <button class="btn sm" type="button" data-toast="Perfil do Tutor|Socrático · dicas progressivas · PT-BR">Perfil do Tutor</button>
+              <button class="btn sm" type="button" data-toast="Prompt do sistema|Copiado para a área de transferência">Ver Prompt</button>
+              <button class="btn sm" type="button" id="sync"><svg aria-hidden="true"><use href="#i-sync"/></svg><span>Sync Obsidian</span></button>
+            </div>
+          </div>
+          <div class="providers">
+            <span class="label">Provedor</span>
+            <div class="seg" role="radiogroup" aria-label="Provedor de IA" id="prov">
+              <button type="button" role="radio" aria-checked="true" data-model="claude-sonnet-5-5"><i class="dot ok"></i>Claude</button>
+              <button type="button" role="radio" aria-checked="false" data-model="gpt-6-luna"><i class="dot ok"></i>Codex</button>
+              <button type="button" role="radio" aria-checked="false" data-model="deepseek-v4.1-flash"><i class="dot ok"></i>OpenCode</button>
+              <button type="button" role="radio" aria-checked="false" data-model="gemini-4-hydrogen"><i class="dot warn"></i>Antigravity</button>
+            </div>
+            <span class="prov-meta">modelo <b id="model">claude-sonnet-5-5</b></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2 ------------------------------------------------------------ -->
+    <section class="sec" id="s2" aria-labelledby="h2s">
+      <h2 id="h2s"><span>2</span>Botões, inputs, segmented e snippets</h2>
+      <p>Primário lime com texto obsidiana, ghost com borda de 1 px, foco sempre em contorno lime de 2 px.</p>
+      <div class="stage">
+        <div class="stage-label">botões</div>
+        <div class="row">
+          <button class="btn primary" type="button">Começar sessão</button>
+          <button class="btn" type="button">Abrir caderno</button>
+          <button class="btn icon" type="button" aria-label="Rodar código"><svg aria-hidden="true"><use href="#i-play"/></svg></button>
+          <button class="btn icon" type="button" aria-label="Sincronizar"><svg aria-hidden="true"><use href="#i-sync"/></svg></button>
+          <button class="btn" type="button" aria-pressed="false" data-toggle>Modo Foco</button>
+          <button class="btn primary" type="button" disabled>Enviar tentativa</button>
+        </div>
+      </div>
+      <div class="stage">
+        <div class="cols">
+          <div class="field">
+            <label for="f-topic">Tópico do estudo</label>
+            <input class="input" id="f-topic" placeholder="ex.: lifetimes em structs">
+          </div>
+          <div class="field">
+            <label for="f-level">Nível do tutor</label>
+            <select class="select" id="f-level">
+              <option>Socrático (só perguntas)</option>
+              <option selected>Guiado (dicas progressivas)</option>
+              <option>Direto (explica e testa)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="stage">
+        <div class="stage-label">segmented da coluna central</div>
+        <div class="seg" role="tablist" aria-label="Visão da sala" id="view-seg">
+          <button type="button" role="tab" aria-selected="true" aria-controls="view-panel">Aula (Chat)</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="view-panel">Caderno do Passo</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="view-panel">Mapa / Grafo</button>
+        </div>
+        <p id="view-panel" role="tabpanel" class="label" style="margin-top:12px" aria-live="polite">Conversa com o tutor sobre 02 · Ownership, com cards de prática inline.</p>
+      </div>
+      <div class="stage">
+        <div class="stage-label">chips de domínio</div>
+        <div class="row" id="domains">
+          <button class="chip" type="button" aria-pressed="true">Programação</button>
+          <button class="chip" type="button" aria-pressed="false">Idiomas</button>
+          <button class="chip" type="button" aria-pressed="false">Exatas</button>
+          <button class="chip" type="button" aria-pressed="false">Negócios</button>
+          <button class="chip" type="button" aria-pressed="false">Geral</button>
+        </div>
+        <div class="stage-label" style="margin-top:24px">prompt snippets (inserem no composer da seção 6)</div>
+        <div class="row">
+          <button class="snip" type="button" data-snip="Explique com uma analogia do dia a dia.">+ Analogia</button>
+          <button class="snip" type="button" data-snip="Desenhe um diagrama em Mermaid do fluxo.">+ Diagrama</button>
+          <button class="snip" type="button" data-snip="Me testa agora com uma pergunta difícil.">Me testa agora</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 ------------------------------------------------------------ -->
+    <section class="sec" id="s3" aria-labelledby="h3s">
+      <h2 id="h3s"><span>3</span>Pills de status e roadmap</h2>
+      <p>Quatro estados de domínio com uma cor cada. O subtópico em foco ganha superfície elevada e borda lime.</p>
+      <div class="stage">
+        <div class="row">
+          <span class="pill novo">não visto</span>
+          <span class="pill est">estudando</span>
+          <span class="pill pra">praticando</span>
+          <span class="pill dom">dominado</span>
+          <span class="pill rev">2 revisões</span>
+        </div>
+      </div>
+      <div class="stage">
+        <ul class="tree" id="tree">
+          <li class="mod">
+            <button type="button" aria-expanded="true" aria-controls="m1">
+              <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+              <span class="mod-title"><span>01</span>Base do Rust e Cargo</span>
+              <span class="mod-count">1/3</span>
+            </button>
+            <ul class="subs" id="m1">
+              <li><button class="sub" type="button"><span class="n">1.1</span><span class="t">Instalação, rustup e toolchains</span><span class="pill dom">dominado</span></button></li>
+              <li><button class="sub" type="button" aria-current="step"><span class="n">1.2</span><span class="t">Cargo: crates, build e run</span><span class="pill pra">praticando</span></button></li>
+              <li><button class="sub" type="button"><span class="n">1.3</span><span class="t">Variáveis, mutabilidade e shadowing</span><span class="pill novo">não visto</span></button></li>
+            </ul>
+          </li>
+          <li class="mod">
+            <button type="button" aria-expanded="false" aria-controls="m2">
+              <svg class="chev" aria-hidden="true"><use href="#i-chev"/></svg>
+              <span class="mod-title"><span>02</span>Ownership</span>
+              <span class="mod-count">0/3</span>
+            </button>
+            <ul class="subs" id="m2" hidden>
+              <li><button class="sub" type="button"><span class="n">2.1</span><span class="t">Move e cópia</span><span class="pill est">estudando</span></button></li>
+              <li><button class="sub" type="button"><span class="n">2.2</span><span class="t">Borrowing e referências</span><span class="pill novo">não visto</span></button></li>
+              <li><button class="sub" type="button"><span class="n">2.3</span><span class="t">Slices</span><span class="pill novo">não visto</span></button></li>
+            </ul>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 4 ------------------------------------------------------------ -->
+    <section class="sec" id="s4" aria-labelledby="h4s">
+      <h2 id="h4s"><span>4</span>Cards do Hub</h2>
+      <p>O Hero Card deixa claro o que é só leitura e o que é seu. A grade abaixo seleciona o estudo ativo.</p>
+      <div class="stage">
+        <article class="card hero energy">
+          <div class="ring" aria-label="Progresso 68 por cento">
+            <svg viewBox="0 0 132 132" aria-hidden="true"><circle class="trk" cx="66" cy="66" r="58"/><circle class="val" id="ring-val" cx="66" cy="66" r="58" stroke-dasharray="364.4" stroke-dashoffset="364.4"/></svg>
+            <div><b>68%</b><small>11 de 16</small></div>
+          </div>
+          <div>
+            <div class="hero-top">
+              <div>
+                <h3 class="mono" style="font-family:var(--mono);letter-spacing:-0.03em">rust-basics</h3>
+                <p>Próximo passo: 02 · Ownership, subtópico 2.1</p>
+              </div>
+              <span class="pill rev">2 revisões</span>
+            </div>
+            <div class="paths">
+              <div class="path ro"><span class="label"><svg aria-hidden="true"><use href="#i-lock"/></svg>Repo-fonte (read-only)</span><code>~/repos/rust-book</code></div>
+              <div class="path"><span class="label"><svg aria-hidden="true"><use href="#i-folder"/></svg>Pasta do Estudo</span><code>~/EstudosHub/rust-basics</code></div>
+            </div>
+            <div class="hero-foot">
+              <button class="btn primary" type="button">Continuar estudo</button>
+              <span class="label">última sessão <b>há 2 dias</b> · <b>48 min</b> de foco</span>
+            </div>
+          </div>
+        </article>
+      </div>
+      <div class="stage">
+        <div class="grid3" id="studies">
+          <button class="study" type="button" aria-pressed="true">
+            <span class="label"><span>Programação</span><span class="pill pra">praticando</span></span>
+            <h4 class="mono" style="font-family:var(--mono)">rust-basics</h4>
+            <div class="bar"><i style="--v:68%"></i></div>
+            <span class="label"><span>11/16 subtópicos</span><span class="num">68%</span></span>
+          </button>
+          <button class="study" type="button" aria-pressed="false">
+            <span class="label"><span>Idiomas</span><span class="pill est">estudando</span></span>
+            <h4 class="mono" style="font-family:var(--mono)">ingles-b2</h4>
+            <div class="bar" style="--bar:var(--p)"><i style="--v:34%"></i></div>
+            <span class="label"><span>6/18 subtópicos</span><span class="num">34%</span></span>
+          </button>
+          <button class="study new" type="button">+ Novo estudo a partir de uma pasta</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 ------------------------------------------------------------ -->
+    <section class="sec" id="s5" aria-labelledby="h5s">
+      <h2 id="h5s"><span>5</span>Cards pedagógicos da Sala</h2>
+      <p>Quiz, avaliação formativa e desafio de código. Escolha, confirme, rode, peça dica.</p>
+      <div class="stage">
+        <div class="cols">
+          <article class="card quiz" id="quiz">
+            <div class="q-head"><h3>Quiz rápido</h3><span class="label">2.1 · 1/3</span></div>
+            <p class="q-text">Depois de <code>let s2 = s1;</code>, sendo <code>s1</code> uma <code>String</code>, o que acontece se você usar <code>s1</code>?</p>
+            <div class="opts" role="radiogroup" aria-label="Opções">
+              <button class="opt" type="button" role="radio" aria-checked="false"><span class="k">A</span><span>Funciona: a String é copiada.</span></button>
+              <button class="opt" type="button" role="radio" aria-checked="false" data-right><span class="k">B</span><span>Erro de compilação: o valor foi movido.</span></button>
+              <button class="opt" type="button" role="radio" aria-checked="false"><span class="k">C</span><span>Pânico em tempo de execução.</span></button>
+              <button class="opt" type="button" role="radio" aria-checked="false"><span class="k">D</span><span>s1 vira uma referência para s2.</span></button>
+            </div>
+            <div class="q-foot">
+              <button class="btn primary" type="button" id="q-confirm" disabled>Confirmar</button>
+              <button class="btn" type="button" id="q-reset" hidden>Tentar de novo</button>
+              <span class="verdict" id="q-verdict" aria-live="polite"></span>
+            </div>
+            <details class="draft">
+              <summary><svg aria-hidden="true"><use href="#i-chev"/></svg>Rascunho de raciocínio</summary>
+              <p>String mora no heap → não implementa Copy → atribuição move o dono → s1 fica inválido → o borrow checker barra o uso em compilação.</p>
+            </details>
+          </article>
+
+          <article class="card eval energy">
+            <span class="tag">:::eval</span>
+            <h3>Avaliação formativa · explique move com suas palavras</h3>
+            <ul class="crit">
+              <li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg>Diferenciou stack e heap</li>
+              <li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg>Citou que String não implementa Copy</li>
+              <li class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg>Mostrou o erro E0382 com exemplo</li>
+              <li class="pend"><svg aria-hidden="true"><use href="#i-circle"/></svg>Mencionou <code>.clone()</code> como saída explícita</li>
+            </ul>
+            <div class="eval-sum">
+              <span class="num">3/4</span>
+              <div class="bar"><i style="--v:75%"></i></div>
+              <span class="label">pronto para praticar</span>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="stage">
+        <article class="card task" id="task">
+          <div class="task-head">
+            <div>
+              <h3>Inverter uma String recebida por referência mutável</h3>
+              <p>Implemente <code>inverter</code> sem tomar posse da String. Os testes checam ASCII e acentos.</p>
+            </div>
+            <span class="mono">code_full · médio</span>
+          </div>
+          <div class="langbar"><span class="lang">RUST</span><span class="file">src/main.rs</span><span class="file">rustc 1.86</span></div>
+<pre class="code" aria-label="Código Rust"><span class="l"><span class="kw">fn</span> <span class="fn">inverter</span>(s: &amp;<span class="kw">mut</span> <span class="ty">String</span>) {</span><span class="l">    <span class="cm">// reaproveita o mesmo dono, sem move</span></span><span class="l hl">    <span class="kw">let</span> invertida: <span class="ty">String</span> = s.<span class="fn">chars</span>().<span class="fn">rev</span>().<span class="fn">collect</span>();</span><span class="l">    s.<span class="fn">clear</span>();</span><span class="l">    s.<span class="fn">push_str</span>(&amp;invertida);</span><span class="l">}</span><span class="l"></span><span class="l"><span class="kw">fn</span> <span class="fn">main</span>() {</span><span class="l">    <span class="kw">let mut</span> nome = <span class="ty">String</span>::<span class="fn">from</span>(<span class="st">"ação"</span>);</span><span class="l">    <span class="fn">inverter</span>(&amp;<span class="kw">mut</span> nome);</span><span class="l">    <span class="mc">assert_eq!</span>(nome.<span class="fn">len</span>(), <span class="nu">6</span>);</span><span class="l">    <span class="mc">println!</span>(<span class="st">"{}"</span>, nome); <span class="cm">// "oãça"</span></span><span class="l">}</span></pre>
+          <div class="output ok" id="out" aria-live="polite"><svg width="16" height="16" aria-hidden="true"><use href="#i-check"/></svg><span id="out-msg">Executado com sucesso (135ms)</span><span class="t">3/3 testes</span></div>
+          <div class="hint" id="hint" hidden></div>
+          <div class="task-acts">
+            <button class="btn" type="button" id="run"><svg aria-hidden="true"><use href="#i-play"/></svg>Rodar código</button>
+            <button class="btn primary" type="button" id="submit">Enviar tentativa</button>
+            <button class="btn" type="button" id="hint-btn"><svg aria-hidden="true"><use href="#i-bulb"/></svg>Dica (<span id="hint-n">0</span>/2)</button>
+            <button class="btn right" type="button" aria-pressed="false" id="focus-btn"><svg aria-hidden="true"><use href="#i-focus"/></svg>Modo Foco</button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 6 ------------------------------------------------------------ -->
+    <section class="sec" id="s6" aria-labelledby="h6s">
+      <h2 id="h6s"><span>6</span>Composer, revisão, resumo e toast</h2>
+      <p>O composer troca de modo sem trocar de lugar. A revisão espaçada aparece como faixa, nunca como modal.</p>
+      <div class="stage">
+        <div class="composer" id="composer">
+          <textarea id="comp-ta" aria-label="Mensagem para o tutor" placeholder="Pergunte, explique ou cole seu raciocínio…"></textarea>
+          <div class="drop">Arraste um print do erro ou do diagrama, ou cole com <span class="mono">Ctrl V</span></div>
+          <div class="comp-foot">
+            <div class="seg" role="radiogroup" aria-label="Modo do composer" id="comp-mode">
+              <button type="button" role="radio" aria-checked="true" data-mode="txt"><svg width="14" height="14" aria-hidden="true"><use href="#i-txt"/></svg>Texto</button>
+              <button type="button" role="radio" aria-checked="false" data-mode="code"><svg width="14" height="14" aria-hidden="true"><use href="#i-code"/></svg>Código</button>
+              <button type="button" role="radio" aria-checked="false" data-mode="img"><svg width="14" height="14" aria-hidden="true"><use href="#i-img"/></svg>Imagem</button>
+            </div>
+            <div class="snips">
+              <button class="snip" type="button" data-snip="Explique com uma analogia do dia a dia.">+ Analogia</button>
+              <button class="snip" type="button" data-snip="Me testa agora com uma pergunta difícil.">Me testa agora</button>
+            </div>
+            <button class="btn primary icon send" type="button" id="send" aria-label="Enviar mensagem"><svg aria-hidden="true"><use href="#i-send"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="stage">
+        <div class="card review energy" style="--bar:var(--f)" id="review">
+          <span class="ic"><svg aria-hidden="true"><use href="#i-clock"/></svg></span>
+          <div class="txt">
+            <b>2 revisões prontas</b>
+            <p><code>1.1 rustup</code> e <code>1.2 Cargo</code> estão no ponto ideal da curva de esquecimento.</p>
+          </div>
+          <button class="btn" type="button" id="snooze">Adiar 1 dia</button>
+          <button class="btn primary" type="button" data-toast="Revisão iniciada|2 cards · ~4 min">Revisar agora</button>
+        </div>
+      </div>
+      <div class="stage">
+        <div class="stage-label">resumo da sessão</div>
+        <div class="kpis">
+          <div class="kpi"><span class="label">Tempo de foco</span><b>48<small>min</small></b><span class="delta up">+12 vs. média</span></div>
+          <div class="kpi"><span class="label">Exercícios</span><b>7<small>/9</small></b><span class="delta up">2 de código</span></div>
+          <div class="kpi"><span class="label">Acurácia</span><b>78<small>%</small></b><div class="bar"><i style="--v:78%"></i></div></div>
+          <div class="kpi"><span class="label">Revisões pendentes</span><b>2</b><span class="delta dn">vence hoje</span></div>
+        </div>
+      </div>
+      <div class="stage">
+        <div class="row">
+          <button class="btn" type="button" data-toast="Caderno sincronizado|02-ownership.md → Obsidian vault">Toast de sucesso</button>
+          <button class="btn" type="button" data-toast="Provedor instável|Antigravity com latência alta, usando fallback" data-bar="var(--c)">Toast de aviso</button>
+          <button class="btn" type="button" data-toast="Falha ao rodar|cargo não encontrado no PATH" data-bar="var(--f)">Toast de erro</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+  /* toasts */
+  const toasts = $('#toasts');
+  const toast = (title, sub = '', bar) => {
+    const t = document.createElement('div');
+    t.className = 'toast'; t.setAttribute('role', 'status');
+    if (bar) t.style.setProperty('--bar', bar);
+    const icon = bar === 'var(--f)' ? 'i-x' : bar === 'var(--c)' ? 'i-clock' : 'i-check';
+    t.innerHTML = `<svg aria-hidden="true"><use href="#${icon}"/></svg><div><b></b><span></span></div><button type="button" aria-label="Fechar"><svg width="14" height="14" aria-hidden="true"><use href="#i-x"/></svg></button>`;
+    t.querySelector('b').textContent = title;
+    t.querySelector('div span').textContent = sub;
+    const close = () => { t.classList.add('out'); setTimeout(() => t.remove(), 200); };
+    t.querySelector('button').addEventListener('click', close);
+    toasts.appendChild(t);
+    setTimeout(close, 3600);
+  };
+  $$('[data-toast]').forEach(b => b.addEventListener('click', () => {
+    const [title, sub] = b.dataset.toast.split('|');
+    toast(title, sub, b.dataset.bar);
+  }));
+
+  /* grupos de radio/tab genericos */
+  const group = (root, attr, onPick) => {
+    const items = $$('[role]', root).filter(el => el.parentElement === root || el.closest('[role=radiogroup],[role=tablist]') === root);
+    items.forEach((b, i) => {
+      b.addEventListener('click', () => {
+        items.forEach(x => x.setAttribute(attr, String(x === b)));
+        onPick && onPick(b, i);
+      });
+      b.addEventListener('keydown', e => {
+        const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!d) return;
+        e.preventDefault();
+        const n = items[(i + d + items.length) % items.length];
+        n.focus(); n.click();
+      });
+    });
+  };
+
+  /* 1. provedores e sync */
+  group($('#prov'), 'aria-checked', b => { $('#model').textContent = b.dataset.model; });
+  const sync = $('#sync');
+  sync.addEventListener('click', () => {
+    if (sync.disabled) return;
+    sync.disabled = true;
+    sync.querySelector('svg').classList.add('spin');
+    sync.querySelector('span').textContent = 'Sincronizando…';
+    setTimeout(() => {
+      sync.disabled = false;
+      sync.querySelector('svg').classList.remove('spin');
+      sync.querySelector('span').textContent = 'Sync Obsidian';
+      toast('Obsidian sincronizado', '3 notas atualizadas no vault');
+    }, 1200);
+  });
+
+  /* 2. controles */
+  $$('[data-toggle]').forEach(b => b.addEventListener('click', () => b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'))));
+  const views = [
+    'Conversa com o tutor sobre 02 · Ownership, com cards de prática inline.',
+    'Caderno do passo em Markdown: 02-ownership.md, editável e versionado na Pasta do Estudo.',
+    'Grafo dos 16 subtópicos com dependências; nós lime já dominados.'
+  ];
+  group($('#view-seg'), 'aria-selected', (_, i) => { $('#view-panel').textContent = views[i]; });
+  $$('#domains .chip').forEach(c => c.addEventListener('click', () => c.setAttribute('aria-pressed', String(c.getAttribute('aria-pressed') !== 'true'))));
+
+  const ta = $('#comp-ta');
+  $$('[data-snip]').forEach(s => s.addEventListener('click', () => {
+    ta.value = (ta.value ? ta.value.trimEnd() + ' ' : '') + s.dataset.snip;
+    if (!s.closest('#composer')) $('#s6').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    ta.focus();
+  }));
+
+  /* 3. arvore */
+  $$('.mod > button').forEach(b => b.addEventListener('click', () => {
+    const open = b.getAttribute('aria-expanded') === 'true';
+    b.setAttribute('aria-expanded', String(!open));
+    document.getElementById(b.getAttribute('aria-controls')).hidden = open;
+  }));
+  $$('.sub').forEach(s => s.addEventListener('click', () => {
+    $$('.sub').forEach(x => x.removeAttribute('aria-current'));
+    s.setAttribute('aria-current', 'step');
+  }));
+
+  /* 4. hub */
+  const ring = $('#ring-val');
+  const C = 2 * Math.PI * 58;
+  requestAnimationFrame(() => { ring.style.strokeDashoffset = String(C * (1 - 0.68)); });
+  $$('#studies .study:not(.new)').forEach(s => s.addEventListener('click', () => {
+    $$('#studies .study').forEach(x => x.setAttribute('aria-pressed', 'false'));
+    s.setAttribute('aria-pressed', 'true');
+  }));
+  $('#studies .study.new').addEventListener('click', () => toast('Escolha uma pasta', 'O repo-fonte fica read-only, o estudo vai para ~/EstudosHub'));
+
+  /* 5. quiz */
+  const quiz = $('#quiz'), opts = $$('.opt', quiz), confirm = $('#q-confirm'), reset = $('#q-reset'), verdict = $('#q-verdict');
+  let locked = false;
+  opts.forEach((o, i) => {
+    o.addEventListener('click', () => {
+      if (locked) return;
+      opts.forEach(x => x.setAttribute('aria-checked', String(x === o)));
+      confirm.disabled = false;
+    });
+    o.addEventListener('keydown', e => {
+      const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+      if (!d || locked) return;
+      e.preventDefault(); const n = opts[(i + d + opts.length) % opts.length]; n.focus(); n.click();
+    });
+  });
+  confirm.addEventListener('click', () => {
+    const pick = opts.find(o => o.getAttribute('aria-checked') === 'true');
+    if (!pick) return;
+    locked = true; quiz.classList.add('locked'); confirm.disabled = true;
+    const ok = pick.hasAttribute('data-right');
+    opts.find(o => o.hasAttribute('data-right')).classList.add('right');
+    if (!ok) pick.classList.add('wrong');
+    verdict.className = 'verdict ' + (ok ? 'ok' : 'no');
+    verdict.textContent = ok ? 'Certo: o dono foi movido para s2.' : 'Ainda não. Veja o rascunho abaixo.';
+    if (!ok) quiz.querySelector('details').open = true;
+    reset.hidden = false;
+  });
+  reset.addEventListener('click', () => {
+    locked = false; quiz.classList.remove('locked');
+    opts.forEach(o => { o.classList.remove('right', 'wrong'); o.setAttribute('aria-checked', 'false'); });
+    verdict.textContent = ''; reset.hidden = true; confirm.disabled = true;
+  });
+
+  /* 5. desafio */
+  const out = $('#out'), outMsg = $('#out-msg'), run = $('#run');
+  const runCode = (label, done) => {
+    run.disabled = true; $('#submit').disabled = true;
+    out.classList.remove('ok'); outMsg.textContent = label;
+    setTimeout(() => {
+      const ms = 110 + Math.floor(Math.random() * 60);
+      out.classList.add('ok'); outMsg.textContent = `Executado com sucesso (${ms}ms)`;
+      run.disabled = false; $('#submit').disabled = false;
+      done && done();
+    }, 900);
+  };
+  run.addEventListener('click', () => runCode('Compilando com cargo run…'));
+  $('#submit').addEventListener('click', () => runCode('Rodando 3 testes ocultos…', () => toast('Tentativa aceita', '3/3 testes · subtópico 2.1 vai para praticando')));
+  const hints = [
+    'Dica 1: <code>chars()</code> itera por caractere Unicode, não por byte. Por isso "ação" continua com 6 bytes.',
+    'Dica 2: dá para evitar a String temporária com <code>*s = s.chars().rev().collect();</code>'
+  ];
+  let hn = 0;
+  $('#hint-btn').addEventListener('click', e => {
+    if (hn >= hints.length) return;
+    $('#hint').innerHTML = hints[hn++];
+    $('#hint').hidden = false;
+    $('#hint-n').textContent = hn;
+    if (hn === hints.length) e.currentTarget.disabled = true;
+  });
+  $('#focus-btn').addEventListener('click', e => {
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+    $('#task').classList.toggle('focus', on);
+  });
+
+  /* 6. composer */
+  const composer = $('#composer');
+  const ph = { txt: 'Pergunte, explique ou cole seu raciocínio…', code: '// cole o trecho que não compila', img: 'Descreva o que o print mostra (opcional)' };
+  group($('#comp-mode'), 'aria-checked', b => {
+    const m = b.dataset.mode;
+    ta.classList.toggle('code-mode', m === 'code');
+    composer.classList.toggle('img', m === 'img');
+    ta.placeholder = ph[m];
+  });
+  $('#send').addEventListener('click', () => {
+    if (!ta.value.trim()) { ta.focus(); return; }
+    ta.value = '';
+    toast('Mensagem enviada', `para ${$('#model').textContent}`);
+  });
+  $('#snooze').addEventListener('click', () => {
+    $('#review').style.opacity = '.45';
+    $('#snooze').disabled = true;
+    toast('Revisão adiada', 'Volta amanhã às 09:00', 'var(--c)');
+  });
+
+  /* indice lateral */
+  const links = $$('#toc a');
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) links.forEach(l => l.classList.toggle('on', l.getAttribute('href') === '#' + e.target.id));
+  }), { rootMargin: '-40% 0px -55% 0px' });
+  $$('.sec').forEach(s => io.observe(s));
+})();
+</script>
+</body>
+</html>
