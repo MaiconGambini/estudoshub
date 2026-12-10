@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { AiConnectionsPanel } from "../components/AiConnectionsPanel";
+import { CliSetupAlert } from "../components/CliSetupAlert";
+import { CourseCreatorWizard } from "../components/CourseCreatorWizard";
 import { EstudosHubLogo } from "../components/EstudosHubLogo";
 import { ModelSelector } from "../components/ModelSelector";
 import {
@@ -7,6 +10,7 @@ import {
   deleteStudy,
   getConfig,
   getDomains,
+  getExportCourseUrl,
   getProviders,
   getStudy,
   listStudies,
@@ -90,11 +94,15 @@ const FALLBACK_DOMAINS: Array<{ id: DomainProfileId; label: string; description:
   { id: "languages", label: "Idiomas", description: "CEFR, diálogos e vocabulário" },
   { id: "math_science", label: "Exatas / Teoria", description: "Derivações e primeiros princípios" },
   { id: "business_law_finance", label: "Negócios / Direito / Finanças", description: "Casos práticos e fontes" },
+  { id: "skill_performance", label: "Habilidades & Performance", description: "Jogos, música, esportes e prática deliberada" },
+  { id: "platform_course", label: "Curso de Plataforma", description: "Manuais, fluxos e uso prático de produto" },
+  { id: "corporate_onboarding", label: "Onboarding Corporativo", description: "Missão, valores, cultura e processos internos" },
   { id: "general", label: "Geral", description: "Didática adaptável a qualquer tema" },
 ];
 
 function heuristicDomainSuggest(text: string, kind: StudyKind): DomainProfileId {
   if (kind === "local_repo") return "programming";
+  if (kind === "course") return "platform_course";
   const t = text.toLowerCase();
   if (/\b(ingl[eê]s|english|espanhol|spanish|franc[eê]s|alem[aã]o|japon[eê]s|idioma|toefl|ielts|cefr)\b/.test(t)) {
     return "languages";
@@ -104,6 +112,9 @@ function heuristicDomainSuggest(text: string, kind: StudyKind): DomainProfileId 
   }
   if (/\b(direito|lei|contrato|finan[cç]as|investimento|contabilidade|neg[oó]cios|tribut[aá]rio|lgpd)\b/.test(t)) {
     return "business_law_finance";
+  }
+  if (/\b(lol|league of legends|jungle|xadrez|chess|viol[aã]o|guitarra|piano|m[uú]sica|t[eê]nis|corrida|esporte|poker|valorant|cs2)\b/.test(t)) {
+    return "skill_performance";
   }
   if (/\b(rust|python|typescript|react|cuda|llm|transformer|c[oó]digo|api|sql|docker|kubernetes)\b/.test(t)) {
     return "programming";
@@ -117,10 +128,12 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [config, setConfig] = useState<TutorConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  const [recheckingProviders, setRecheckingProviders] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [newOpen, setNewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"general" | "connections">("general");
 
   // Form Novo Estudo
   const [studyKind, setStudyKind] = useState<StudyKind>("local_repo");
@@ -292,6 +305,24 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
     }
   };
 
+  const handleRecheckProviders = async () => {
+    setRecheckingProviders(true);
+    try {
+      const res = await getProviders();
+      setProviders(res.providers);
+      const count = res.providers.filter((p) => p.available).length;
+      onToast(
+        count > 0
+          ? `${count} provedor(es) conectado(s) e pronto(s) para uso`
+          : "Nenhum provedor CLI ou API disponível ainda"
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao verificar provedores");
+    } finally {
+      setRecheckingProviders(false);
+    }
+  };
+
   const heroStudy =
     studies.find((s) => s.kind === "local_repo") ?? studies[0] ?? null;
   const otherStudies = heroStudy
@@ -306,23 +337,41 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
         </div>
 
         <div className="top-right">
-          <div className="prov-strip" aria-label="Provedores detectados">
-            {providers.map((p) => (
-              <span
-                key={p.provider}
-                title={p.available ? p.executable ?? "Disponível" : p.reason ?? "Indisponível"}
+          {(() => {
+            const anyAvailable = providers.some((p) => p.available);
+            return (
+              <button
+                type="button"
+                className="btn"
+                aria-label="Gerenciar modelos e provedores de IA"
+                title="Gerenciar modelos, CLIs locais e chaves de API"
+                style={
+                  anyAvailable
+                    ? {
+                        borderColor: "rgba(200, 242, 91, 0.45)",
+                        background: "rgba(200, 242, 91, 0.1)",
+                        color: "var(--ac)",
+                      }
+                    : undefined
+                }
+                onClick={() => {
+                  setCfgDraft(config);
+                  setSettingsTab("connections");
+                  setSettingsOpen(true);
+                }}
               >
-                <i className={`prov-dot ${p.available ? "ok" : ""}`} />
-                {p.label}
-              </span>
-            ))}
-          </div>
+                <i className={`prov-dot ${anyAvailable ? "ok" : ""}`} />
+                Modelos
+              </button>
+            );
+          })()}
 
           <button
             className="btn"
             type="button"
             onClick={() => {
               setCfgDraft(config);
+              setSettingsTab("general");
               setSettingsOpen(true);
             }}
           >
@@ -378,6 +427,23 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
           </div>
         )}
 
+        {!loading && !error && (
+          <CliSetupAlert
+            providers={providers}
+            checking={recheckingProviders}
+            onRecheck={() => void handleRecheckProviders()}
+            onOpenConnections={() => {
+              setCfgDraft(config);
+              setSettingsTab("connections");
+              setSettingsOpen(true);
+            }}
+            onCopy={(cmd, lbl) => {
+              void navigator.clipboard?.writeText(cmd);
+              onToast(`Comando ${lbl} copiado`);
+            }}
+          />
+        )}
+
         {loading && !error && (
           <p className="hint" style={{ padding: "32px 0" }}>
             Carregando estudos e provedores…
@@ -405,7 +471,11 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
             <div className="hc-main">
               <div className="hc-head">
                 <span className="tag">
-                  {heroStudy.kind === "local_repo" ? "Repo local" : "Tema livre"}
+                  {heroStudy.kind === "local_repo"
+                    ? "Repo local"
+                    : heroStudy.kind === "course"
+                    ? "Curso"
+                    : "Tema livre"}
                 </span>
                 {heroStudy.kind === "local_repo" && (
                   <span className="tag">read-only</span>
@@ -421,6 +491,34 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
                     {heroStudy.attempts_count === 1 ? "tentativa" : "tentativas"}
                   </span>
                 )}
+                <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6 }}>
+                  {heroStudy.kind === "course" && (
+                    <a
+                      href={getExportCourseUrl(heroStudy.slug)}
+                      download
+                      className="btn btn-ghost"
+                      style={{ minHeight: 26, padding: "0 8px", fontSize: 11, textDecoration: "none" }}
+                      title="Exporta estrutura e trechos da base (sem notas pessoais, sessões ou chaves)"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      Exportar .zip
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    aria-label={`Remover estudo ${heroStudy.title}`}
+                    style={{
+                      minHeight: 26,
+                      padding: "0 8px",
+                      fontSize: 11,
+                      color: "var(--err)",
+                    }}
+                    onClick={(e) => void handleDelete(heroStudy.slug, heroStudy.title, e)}
+                  >
+                    Remover
+                  </button>
+                </div>
               </div>
 
               <div className="eh-hero-top">
@@ -675,27 +773,55 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
                     <span>
                       {(domains.length > 0 ? domains : FALLBACK_DOMAINS).find(
                         (d) => d.id === s.domain_profile
-                      )?.label ?? (s.kind === "local_repo" ? "Repo local" : "Tema livre")}
+                      )?.label ??
+                        (s.kind === "local_repo"
+                          ? "Repo local"
+                          : s.kind === "course"
+                          ? "Curso"
+                          : "Tema livre")}
                     </span>
                     <span className="pill" data-s={masteryStatus(s.counts)}>
                       {MASTERY_LABEL[masteryStatus(s.counts)]}
                     </span>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                     <span className="tag">
-                      {s.kind === "local_repo" ? "Repo local" : "Tema livre"}
+                      {s.kind === "local_repo"
+                        ? "Repo local"
+                        : s.kind === "course"
+                        ? "Curso"
+                        : "Tema livre"}
                     </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      style={{ minHeight: 26, padding: "0 8px", fontSize: 11 }}
-                      onClick={(e) => void handleDelete(s.slug, s.title, e)}
-                    >
-                      Remover
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      {s.kind === "course" && (
+                        <a
+                          href={getExportCourseUrl(s.slug)}
+                          download
+                          className="btn btn-ghost"
+                          style={{ minHeight: 26, padding: "0 8px", fontSize: 11, textDecoration: "none" }}
+                          title="Exporta estrutura e trechos da base (sem notas pessoais, sessões ou chaves)"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          Exportar .zip
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ minHeight: 26, padding: "0 8px", fontSize: 11 }}
+                        onClick={(e) => void handleDelete(s.slug, s.title, e)}
+                      >
+                        Remover
+                      </button>
+                    </div>
                   </div>
                   <h4>{s.title}</h4>
-                  <p>{s.source_path || "Tema livre com roadmap em Markdown."}</p>
+                  <p>
+                    {s.source_path ||
+                      (s.kind === "course"
+                        ? "Curso aterrado em base de conhecimento."
+                        : "Tema livre com roadmap em Markdown.")}
+                  </p>
                   <div
                     className="eh-progress"
                     role="img"
@@ -747,7 +873,7 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
                   <path d="M12 5v14M5 12h14" />
                 </svg>
                 <span style={{ fontWeight: 600 }}>Novo Estudo</span>
-                <span className="hint">Pasta local ou tema livre</span>
+                <span className="hint">Repo local, tema livre ou curso</span>
               </button>
             </div>
           </>
@@ -777,11 +903,17 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
             </div>
             <form
               className="modal-form"
-              onSubmit={(e) => void handleCreate(e)}
+              onSubmit={(e) => {
+                if (studyKind === "course") {
+                  e.preventDefault();
+                  return;
+                }
+                void handleCreate(e);
+              }}
             >
               <div className="modal-body">
-                <div className="choice">
-                  <label className={studyKind === "local_repo" ? "checked" : undefined}>
+                <div className="choice-3" role="radiogroup" aria-label="Tipo de estudo">
+                  <label className={studyKind === "local_repo" ? "choice-3-card checked" : "choice-3-card"}>
                     <input
                       type="radio"
                       name="kind"
@@ -791,12 +923,17 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
                         setGenerateWithAi(false);
                       }}
                     />
-                    <span>
-                      <b>Pasta / Repo local</b>
-                      <small>Lido em modo read-only. Pastas viram o roadmap (sem IA por padrão).</small>
+                    <span className="choice-3-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+                        <path d="m10 13-2 2 2 2M14 13l2 2-2 2" />
+                      </svg>
                     </span>
+                    <b>Repositório</b>
+                    <small>Analisa pasta local em modo leitura</small>
                   </label>
-                  <label className={studyKind === "free_topic" ? "checked" : undefined}>
+
+                  <label className={studyKind === "free_topic" ? "choice-3-card checked" : "choice-3-card"}>
                     <input
                       type="radio"
                       name="kind"
@@ -806,14 +943,69 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
                         setGenerateWithAi(true);
                       }}
                     />
-                    <span>
-                      <b>Tema livre</b>
-                      <small>Você descreve o objetivo e escolhe a IA que monta o roadmap.</small>
+                    <span className="choice-3-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="9" />
+                        <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+                      </svg>
                     </span>
+                    <b>Tema livre</b>
+                    <small>Trilha guiada sob medida com IA</small>
+                  </label>
+
+                  <label className={studyKind === "course" ? "choice-3-card checked" : "choice-3-card"}>
+                    <input
+                      type="radio"
+                      name="kind"
+                      checked={studyKind === "course"}
+                      onChange={() => {
+                        setStudyKind("course");
+                        setGenerateWithAi(false);
+                      }}
+                    />
+                    <span className="choice-3-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 2 2 7l10 5 10-5-10-5z" />
+                        <path d="m2 12 10 5 10-5" />
+                        <path d="m2 17 10 5 10-5" />
+                      </svg>
+                    </span>
+                    <b>Criar Curso</b>
+                    <small>Site, docs e cultura + pacote .zip</small>
                   </label>
                 </div>
 
-                {studyKind === "local_repo" ? (
+                {studyKind === "course" ? (
+                  (() => {
+                    const primaryStatus = config?.primary_provider
+                      ? providers.find(
+                          (p) => p.provider === config.primary_provider && p.available
+                        )
+                      : undefined;
+                    const fallbackAvailable = providers.find((p) => p.available);
+                    const wizardDefaultProvider =
+                      primaryStatus?.provider ?? fallbackAvailable?.provider ?? null;
+                    const wizardDefaultModel = primaryStatus
+                      ? config?.primary_model ?? primaryStatus.models[0]?.id ?? null
+                      : fallbackAvailable?.models[0]?.id ?? null;
+
+                    return (
+                      <CourseCreatorWizard
+                        defaultProvider={wizardDefaultProvider}
+                        defaultModel={wizardDefaultModel}
+                        providers={providers}
+                        onCreated={(created) => {
+                          setNewOpen(false);
+                          onOpenStudy(created.slug);
+                        }}
+                        onToast={onToast}
+                        onClose={() => setNewOpen(false)}
+                      />
+                    );
+                  })()
+                ) : (
+                  <>
+                    {studyKind === "local_repo" ? (
                   <div className="field">
                     <label htmlFor="repoPathInput">Caminho da pasta</label>
                     <input
@@ -855,7 +1047,9 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
                 <div className="field">
                   <label>Área / Domínio pedagógico</label>
                   <div className="chips">
-                    {(domains.length > 0 ? domains : FALLBACK_DOMAINS).map((dom) => (
+                    {(domains.length > 0 ? domains : FALLBACK_DOMAINS)
+                      .filter((dom) => dom.id !== "platform_course" && dom.id !== "corporate_onboarding")
+                      .map((dom) => (
                       <button
                         key={dom.id}
                         type="button"
@@ -966,6 +1160,11 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
                       provider={rmProvider}
                       model={rmModel}
                       effort={rmEffort}
+                      onOpenConnections={() => {
+                        setNewOpen(false);
+                        setSettingsTab("connections");
+                        setSettingsOpen(true);
+                      }}
                       onChange={(next) => {
                         setRmProvider(next.provider);
                         setRmModel(next.model);
@@ -1000,23 +1199,27 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
                     </>
                   )}
                 </div>
+                  </>
+                )}
               </div>
-              <div className="modal-foot">
-                <button
-                  className="btn btn-ghost"
-                  type="button"
-                  onClick={() => setNewOpen(false)}
-                >
-                  Cancelar
-                </button>
-                <button className="btn btn-primary" type="submit" disabled={creating}>
-                  {creating
-                    ? generateWithAi
-                      ? `Montando roadmap com ${rmModel}…`
-                      : "Criando…"
-                    : "Criar estudo"}
-                </button>
-              </div>
+              {studyKind !== "course" && (
+                <div className="modal-foot">
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    onClick={() => setNewOpen(false)}
+                  >
+                    Cancelar
+                  </button>
+                  <button className="btn btn-primary" type="submit" disabled={creating}>
+                    {creating
+                      ? generateWithAi
+                        ? `Montando roadmap com ${rmModel}…`
+                        : "Criando…"
+                      : "Criar estudo"}
+                  </button>
+                </div>
+              )}
             </form>
           </div>
         </>
@@ -1028,7 +1231,27 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
           <div className="scrim" onClick={() => setSettingsOpen(false)} />
           <div className="modal" role="dialog" aria-modal="true" aria-labelledby="m-set-t">
             <div className="modal-head">
-              <h2 id="m-set-t">Configurações</h2>
+              <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+                <h2 id="m-set-t">Configurações</h2>
+                <div className="seg" role="tablist" aria-label="Seções de configurações">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={settingsTab === "general"}
+                    onClick={() => setSettingsTab("general")}
+                  >
+                    Geral
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={settingsTab === "connections"}
+                    onClick={() => setSettingsTab("connections")}
+                  >
+                    Conexões de IA
+                  </button>
+                </div>
+              </div>
               <button
                 className="btn btn-ghost btn-icon"
                 type="button"
@@ -1039,140 +1262,169 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
               </button>
             </div>
             <div className="modal-body">
-              <div className="field">
-                <label>Assinaturas e CLIs detectadas</label>
-                <div className="subs">
-                  {providers.map((p) => (
-                    <div key={p.provider} className="sub">
-                      <div>
-                        <b>
-                          <i className={`prov-dot ${p.available ? "ok" : ""}`} />
-                          {p.label}
-                        </b>
-                        <small>
-                          {p.available
-                            ? p.executable ?? "disponível"
-                            : p.reason ?? "não detectado"}
-                        </small>
-                      </div>
-                      <span className="eyebrow">
-                        {p.available ? "ativo" : "ausente"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="two">
-                <div className="field">
-                  <label htmlFor="mainModelSelect">Modelo principal</label>
-                  <select
-                    id="mainModelSelect"
-                    className="select"
-                    value={`${cfgDraft.primary_provider}:${cfgDraft.primary_model}`}
-                    onChange={(e) => {
-                      const [prov, ...rest] = e.target.value.split(":");
-                      setCfgDraft({
-                        ...cfgDraft,
-                        primary_provider: prov as ProviderId,
-                        primary_model: rest.join(":"),
-                      });
-                    }}
-                  >
-                    {providers.map((p) => (
-                      <optgroup key={p.provider} label={p.label}>
-                        {p.models.map((m) => (
-                          <option
-                            key={`${m.provider}:${m.id}`}
-                            value={`${m.provider}:${m.id}`}
-                          >
-                            {m.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="fastModelSelect">Modelo rápido (side-chat e memória)</label>
-                  <select
-                    id="fastModelSelect"
-                    className="select"
-                    value={
-                      cfgDraft.fast_provider && cfgDraft.fast_model
-                        ? `${cfgDraft.fast_provider}:${cfgDraft.fast_model}`
-                        : ""
-                    }
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (!val) {
-                        setCfgDraft({
-                          ...cfgDraft,
-                          fast_provider: null,
-                          fast_model: null,
-                        });
-                      } else {
-                        const [prov, ...rest] = val.split(":");
-                        setCfgDraft({
-                          ...cfgDraft,
-                          fast_provider: prov as ProviderId,
-                          fast_model: rest.join(":"),
-                        });
-                      }
-                    }}
-                  >
-                    <option value="">Usar o modelo principal</option>
-                    {providers.map((p) => (
-                      <optgroup key={p.provider} label={p.label}>
-                        {p.models.map((m) => (
-                          <option
-                            key={`fast:${m.provider}:${m.id}`}
-                            value={`${m.provider}:${m.id}`}
-                          >
-                            {m.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="field">
-                <label htmlFor="vaultPathInput">Vault Obsidian (opcional)</label>
-                <input
-                  id="vaultPathInput"
-                  className="input mono"
-                  style={{ fontSize: 12 }}
-                  value={cfgDraft.obsidian_vault_path}
-                  onChange={(e) =>
-                    setCfgDraft({ ...cfgDraft, obsidian_vault_path: e.target.value })
-                  }
-                  placeholder="C:\Users\...\Documents\Obsidian\Estudos"
+              {settingsTab === "connections" ? (
+                <AiConnectionsPanel
+                  providers={providers}
+                  checkingProviders={recheckingProviders}
+                  onRefreshProviders={handleRecheckProviders}
+                  onToast={onToast}
                 />
-                <span className="hint">
-                  Vazio = sem sync. Exporta roadmap.md, notes.md e memory.md.
-                </span>
-              </div>
+              ) : (
+                <>
+                  <div className="field">
+                    <label>Provedores disponíveis</label>
+                    <div className="subs">
+                      {providers.map((p) => (
+                        <div key={p.provider} className="sub">
+                          <div>
+                            <b>
+                              <i className={`prov-dot ${p.available ? "ok" : ""}`} />
+                              {p.label}
+                            </b>
+                            <small>
+                              {p.available
+                                ? p.executable ?? p.key_hint ?? "disponível"
+                                : p.reason ?? "não configurado"}
+                            </small>
+                          </div>
+                          <span className="eyebrow">
+                            {p.transport === "api" ? "API" : "CLI"} · {p.available ? "ativo" : "ausente"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="two">
+                    <div className="field">
+                      <label htmlFor="mainModelSelect">Modelo principal</label>
+                      <select
+                        id="mainModelSelect"
+                        className="select"
+                        value={`${cfgDraft.primary_provider}:${cfgDraft.primary_model}`}
+                        onChange={(e) => {
+                          const [prov, ...rest] = e.target.value.split(":");
+                          setCfgDraft({
+                            ...cfgDraft,
+                            primary_provider: prov as ProviderId,
+                            primary_model: rest.join(":"),
+                          });
+                        }}
+                      >
+                        {providers.map((p) => (
+                          <optgroup
+                            key={p.provider}
+                            label={`${p.label} [${p.transport === "api" ? "API" : "CLI"}]`}
+                          >
+                            {p.models.map((m) => (
+                              <option
+                                key={`${m.provider}:${m.id}`}
+                                value={`${m.provider}:${m.id}`}
+                              >
+                                {m.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="field">
+                      <label htmlFor="fastModelSelect">Modelo rápido (side-chat e memória)</label>
+                      <select
+                        id="fastModelSelect"
+                        className="select"
+                        value={
+                          cfgDraft.fast_provider && cfgDraft.fast_model
+                            ? `${cfgDraft.fast_provider}:${cfgDraft.fast_model}`
+                            : ""
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (!val) {
+                            setCfgDraft({
+                              ...cfgDraft,
+                              fast_provider: null,
+                              fast_model: null,
+                            });
+                          } else {
+                            const [prov, ...rest] = val.split(":");
+                            setCfgDraft({
+                              ...cfgDraft,
+                              fast_provider: prov as ProviderId,
+                              fast_model: rest.join(":"),
+                            });
+                          }
+                        }}
+                      >
+                        <option value="">Usar o modelo principal</option>
+                        {providers.map((p) => (
+                          <optgroup
+                            key={p.provider}
+                            label={`${p.label} [${p.transport === "api" ? "API" : "CLI"}]`}
+                          >
+                            {p.models.map((m) => (
+                              <option
+                                key={`fast:${m.provider}:${m.id}`}
+                                value={`${m.provider}:${m.id}`}
+                              >
+                                {m.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="vaultPathInput">Vault Obsidian (opcional)</label>
+                    <input
+                      id="vaultPathInput"
+                      className="input mono"
+                      style={{ fontSize: 12 }}
+                      value={cfgDraft.obsidian_vault_path}
+                      onChange={(e) =>
+                        setCfgDraft({ ...cfgDraft, obsidian_vault_path: e.target.value })
+                      }
+                      placeholder="C:\Users\...\Documents\Obsidian\Estudos"
+                    />
+                    <span className="hint">
+                      Vazio = sem sync. Exporta roadmap.md, notes.md e memory.md.
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="modal-foot">
-              <button
-                className="btn btn-ghost"
-                type="button"
-                onClick={() => setSettingsOpen(false)}
-              >
-                Cancelar
-              </button>
-              <button
-                className="btn btn-primary"
-                type="button"
-                disabled={savingCfg}
-                onClick={() => void handleSaveConfig()}
-              >
-                {savingCfg ? "Salvando…" : "Salvar"}
-              </button>
+              {settingsTab === "connections" ? (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={() => setSettingsOpen(false)}
+                >
+                  Concluir
+                </button>
+              ) : (
+                <>
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    onClick={() => setSettingsOpen(false)}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    disabled={savingCfg}
+                    onClick={() => void handleSaveConfig()}
+                  >
+                    {savingCfg ? "Salvando…" : "Salvar"}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </>
