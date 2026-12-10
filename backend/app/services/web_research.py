@@ -1,14 +1,22 @@
 from __future__ import annotations
 
+import asyncio
 import html
 import ipaddress
+import os
 import re
 import socket
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 import httpx
+
+MAX_FETCH_BYTES = 2 * 1024 * 1024
+MAX_REDIRECT_HOPS = 4
+SAFE_FETCH_TIMEOUT = 20.0
+_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 
 _BLOCKED_HOSTNAMES = {
     "localhost",
@@ -30,21 +38,25 @@ def utc_now_iso() -> str:
 
 
 def _is_forbidden_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    return (
-        ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_multicast
-        or ip.is_reserved
-        or ip.is_unspecified
-    )
+    """Block anything that is not a globally routable address.
 
-
-def validate_public_url(url: str) -> str:
+    ``is_global`` already covers loopback, link-local, RFC1918, CGNAT
+    (100.64.0.0/10), multicast, reserved and unspecified ranges, plus IPv6 ULA.
+    IPv4-mapped IPv6 addresses are unwrapped so ``::ffff:10.0.0.1`` cannot slip
+    through.
     """
-    Validate that a URL is a public http/https URL (SSRF guard).
-    Blocks file://, localhost, loopback, private networks (10/8, 172.16/12, 192.168/16),
-    and link-local (169.254/16).
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        return _is_forbidden_ip(mapped)
+    return not ip.is_global
+
+
+def resolve_public_url(url: str) -> tuple[str, list[str]]:
+    """Validate an http/https URL and return (cleaned_url, resolved_ips).
+
+    Rejects non-http(s) schemes, embedded credentials are left untouched (they
+    do not affect reachability), hostnames in the local blocklist, and URLs
+    where ANY resolved address is not globally routable.
     """
     cleaned = (url or "").strip()
     if not cleaned:
@@ -78,9 +90,9 @@ def validate_public_url(url: str) -> str:
     if ip_obj is not None:
         if _is_forbidden_ip(ip_obj):
             raise ValueError(f"Endereço IP privado/reservado bloqueado pelo guarda SSRF: '{hostname}'.")
-        return cleaned
+        return cleaned, [str(ip_obj)]
 
-    # DNS resolution check
+    # DNS resolution check: every answer must be global.
     try:
         addr_infos = socket.getaddrinfo(hostname, port or (443 if scheme == "https" else 80), type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
@@ -89,6 +101,7 @@ def validate_public_url(url: str) -> str:
     if not addr_infos:
         raise ValueError(f"Nenhum endereço resolvido para '{hostname}'.")
 
+    resolved_ips: list[str] = []
     for info in addr_infos:
         sockaddr = info[4]
         resolved_ip_str = sockaddr[0].split("%")[0]
@@ -97,8 +110,137 @@ def validate_public_url(url: str) -> str:
             raise ValueError(
                 f"Host '{hostname}' resolve para IP privado/reservado bloqueado ({resolved_ip_str})."
             )
+        if resolved_ip_str not in resolved_ips:
+            resolved_ips.append(resolved_ip_str)
 
-    return cleaned
+    return cleaned, resolved_ips
+
+
+def validate_public_url(url: str) -> str:
+    """Validate that a URL is a public http/https URL (SSRF guard). Returns the cleaned URL."""
+    return resolve_public_url(url)[0]
+
+
+@dataclass(frozen=True)
+class PublicFetch:
+    """Bounded, redirect-revalidated HTTP GET result."""
+
+    url: str
+    status_code: int
+    headers: httpx.Headers
+    content: bytes
+    encoding: str | None = None
+    truncated: bool = False
+
+
+_PROXY_ENV_VARS = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+)
+
+
+def _proxy_configured() -> bool:
+    """True when httpx would connect through an env-configured proxy.
+
+    Behind a proxy the peer socket belongs to the proxy (often a private
+    address), so the peer-IP rebinding check must be skipped.
+    """
+    return any(os.environ.get(name, "").strip() for name in _PROXY_ENV_VARS)
+
+
+def _peer_is_public(response: httpx.Response) -> bool:
+    """Re-check the connected peer IP to close the DNS-rebinding (TOCTOU) gap.
+
+    Returns False only when a peer address is known, the connection is direct
+    and that address is not globally routable. Transports without a network
+    stream (tests, proxies) are accepted because the URL was already validated.
+    """
+    if _proxy_configured():
+        return True
+    stream = (response.extensions or {}).get("network_stream")
+    if stream is None:
+        return True
+    try:
+        addr = stream.get_extra_info("server_addr")
+    except Exception:
+        return True
+    if not addr:
+        return True
+    raw_ip = str(addr[0]).split("%")[0]
+    try:
+        peer = ipaddress.ip_address(raw_ip)
+    except ValueError:
+        return True
+    return not _is_forbidden_ip(peer)
+
+
+async def fetch_public_url(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    max_bytes: int = MAX_FETCH_BYTES,
+    max_redirects: int = MAX_REDIRECT_HOPS,
+    timeout: float = SAFE_FETCH_TIMEOUT,
+) -> PublicFetch:
+    """Streamed GET with manual redirect re-validation and a hard byte cap.
+
+    ``client`` must be created with ``follow_redirects=False``. Every hop is
+    re-validated by :func:`validate_public_url`; bodies are read chunk by chunk
+    and truncated at ``max_bytes`` so a decompression bomb cannot exhaust memory.
+    The whole operation is bounded by ``asyncio.timeout``.
+    """
+    limit = max(1, int(max_bytes))
+    current_url = validate_public_url(url)
+
+    async with asyncio.timeout(timeout):
+        for _hop in range(max_redirects + 1):
+            async with client.stream("GET", current_url) as response:
+                if not _peer_is_public(response):
+                    raise ValueError(f"Conexão bloqueada: IP do servidor não é público ('{current_url}').")
+
+                if response.status_code in _REDIRECT_STATUSES:
+                    location = response.headers.get("location")
+                    if not location:
+                        raise ValueError(f"Redirecionamento sem destino em '{current_url}'.")
+                    current_url = validate_public_url(urljoin(current_url, location))
+                    continue
+
+                if response.status_code >= 400:
+                    raise ValueError(f"Erro HTTP {response.status_code} ao acessar '{current_url}'.")
+
+                declared = response.headers.get("content-length", "").strip()
+                if declared.isdigit() and int(declared) > limit:
+                    raise ValueError(
+                        f"Resposta de '{current_url}' excede o limite de {limit} bytes."
+                    )
+
+                encoding = response.encoding
+                buffer = bytearray()
+                truncated = False
+                async for chunk in response.aiter_bytes():
+                    if not chunk:
+                        continue
+                    room = limit - len(buffer)
+                    if len(chunk) >= room:
+                        buffer.extend(chunk[:room])
+                        truncated = True
+                        break
+                    buffer.extend(chunk)
+
+                return PublicFetch(
+                    url=current_url,
+                    status_code=response.status_code,
+                    headers=response.headers,
+                    content=bytes(buffer),
+                    encoding=encoding,
+                    truncated=truncated,
+                )
+
+    raise ValueError(f"Excesso de redirecionamentos ao acessar '{url}'.")
 
 
 def sanitize_snippet(text: str, max_chars: int = 420) -> str:

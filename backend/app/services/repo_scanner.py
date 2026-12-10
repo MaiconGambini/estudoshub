@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import os
-import os
 import re
 from pathlib import Path
 
 from app.schemas import RoadmapItem
+from app.services.secret_store import is_sensitive_path
 
 IGNORED_DIRS = {
     ".venv",
@@ -42,7 +42,7 @@ def _collect_allowed_files(base_dir: Path, root: Path) -> list[str]:
     for item in base_dir.rglob("*"):
         if any(part in IGNORED_DIRS or part.startswith(".") for part in item.relative_to(root).parts):
             continue
-        if item.is_file() and item.suffix.lower() in ALLOWED_EXTENSIONS:
+        if item.is_file() and item.suffix.lower() in ALLOWED_EXTENSIONS and not is_sensitive_path(item):
             collected.append(item.relative_to(root).as_posix())
 
     collected.sort(key=lambda p: (0 if p.lower().endswith("/readme.md") or p.lower() == "readme.md" else 1, p.lower()))
@@ -132,6 +132,8 @@ def read_source_file(source_path: str, rel_path: str, max_bytes: int = MAX_FILE_
         raise PathTraversalError(f"Resolved path escapes source_path: {rel_path}")
     if not target.is_file():
         raise FileNotFoundError(f"Target is not a file: {rel_path}")
+    if is_sensitive_path(target):
+        raise PathTraversalError(f"Sensitive file blocked (keys/credentials): {rel_path}")
 
     with target.open("rb") as fh:
         raw = fh.read(max_bytes + 1)
@@ -174,6 +176,8 @@ def extract_mentioned_local_context(text: str, max_chars: int = 8000) -> str:
         if key in seen:
             continue
         seen.add(key)
+        if is_sensitive_path(p):
+            continue
 
         if p.is_file():
             try:
@@ -197,6 +201,8 @@ def extract_mentioned_local_context(text: str, max_chars: int = 8000) -> str:
                     tree_lines.append(f"{'  ' * (depth - 1)}- {rel_dir.as_posix()}/")
                 for fname in sorted(files):
                     fpath = Path(current_root) / fname
+                    if is_sensitive_path(fpath):
+                        continue
                     rel_f = fpath.relative_to(p).as_posix()
                     if len(tree_lines) < 60:
                         tree_lines.append(f"{'  ' * depth}- {rel_f}")
