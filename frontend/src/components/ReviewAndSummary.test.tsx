@@ -188,15 +188,29 @@ describe("CheckpointCard v3", () => {
       setter?.call(answer, "O valor tem um dono");
       answer!.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(localStorage.getItem("extudos:checkpoint:checkpoint-v3")).toContain("O valor tem um dono");
+    const cpKey = Object.keys(localStorage).find((k) =>
+      k.startsWith("extudos:v2:checkpoint:default:checkpoint-v3:")
+    );
+    expect(cpKey).toBeDefined();
+    expect(localStorage.getItem(cpKey!)).toContain("O valor tem um dono");
 
     await act(async () => buttonByText(container, "Enviar explicação").click());
-    expect(onSubmitAnswer).toHaveBeenCalledWith("O valor tem um dono", undefined);
+    expect(onSubmitAnswer).toHaveBeenCalledWith("O valor tem um dono", undefined, {
+      prompt: "Explique a regra de ownership.",
+      title: "Checkpoint",
+      blockId: "checkpoint-v3",
+      revisionNumber: 1,
+    });
     await act(async () => buttonByText(container, "Revisar e enviar v2").click());
     expect(answer!.disabled).toBe(false);
     await act(async () => buttonByText(container, "Enviar revisão v2").click());
     expect(onSubmitAnswer).toHaveBeenCalledTimes(2);
-    expect(onSubmitAnswer).toHaveBeenLastCalledWith("O valor tem um dono", undefined);
+    expect(onSubmitAnswer).toHaveBeenLastCalledWith("O valor tem um dono", undefined, {
+      prompt: "Explique a regra de ownership.",
+      title: "Checkpoint",
+      blockId: "checkpoint-v3",
+      revisionNumber: 2,
+    });
     await unmount();
   });
 });
