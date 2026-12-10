@@ -5,6 +5,10 @@ prototype/brand-estudoshub/BRIEF.md
 prototype/brand-estudoshub/LANE-*-BRIEF.md
 .env
 .env.*
+*.env
+.envrc
+secrets.local.json
+*.estudoshub.zip
 backend/.venv/
 backend/__pycache__/
 **/__pycache__/

@@ -10,7 +10,8 @@
 
 ## Principais Recursos
 
-- **Multi-IA Ban-Safe (basta ter 1 CLI instalada):** funciona com **Claude**, **Codex**, **OpenCode Go** ou **Antigravity** via CLIs oficiais instaladas no seu `PATH`. Você não precisa ter todas — basta ter **pelo menos uma** autenticada na sua máquina.
+- **Multi-IA Ban-Safe (`[CLI]` ou `[API]`):** funcione com **Claude**, **Codex**, **OpenCode Go** ou **Antigravity** via CLIs oficiais instaladas no seu `PATH` — ou, sem nenhuma CLI, com **chaves de API pagas por uso** (Anthropic, OpenAI, Google Gemini, OpenRouter e DeepSeek). Basta **uma** conexão configurada. Não existe fallback de CLI para API: cada modelo escolhido usa exatamente o transporte dele.
+- **Criador de Cursos (MVP Base/Plataforma):** cole a URL de um site (ou envie MD/TXT/DOCX/PDF) → descubra páginas, monte um currículo com **Cultura primeiro**, edite a estrutura proposta e gere um curso com cadernos, roadmap e tutor fundamentado nos trechos. Exporte/importe o pacote compartilhável **`.estudoshub.zip`**.
 - **Estudo Multi-Domínio:** perfis pedagógicos adaptados para **Programação**, **Idiomas**, **Exatas**, **Negócios** e **Geral** — estude a partir de um repositório local (*read-only*) ou de qualquer tema livre.
 - **Fontes & Ingestão:** leitura *read-only* de pastas/repositórios locais, links da web, transcrições de YouTube, PDFs e pesquisa web para montar roadmaps estruturados.
 - **Cadernos em Markdown + Mapa/Grafo:** cada passo gera caderno próprio (`steps/*.md`) com conceitos, exemplos de código, acertos, pontos a reforçar e **tentativas expansíveis** (com código enviado + rubrica `✓`/`✕` + filtro de erros), grafo interativo (`knowledge.jsonl`), diagramas **Mermaid**, fórmulas **KaTeX** e **Sync para Obsidian**.
@@ -35,15 +36,49 @@
 
 ---
 
+## Conexões de IA: `[CLI]` (assinatura) vs `[API]` (chave paga por uso)
+
+Cada provedor aparece no seletor com o selo do transporte. A escolha é explícita e **sem fallback**: um `[CLI]` nunca cai para `[API]`, e vice-versa.
+
+| | `[CLI]` | `[API]` |
+|---|---|---|
+| **Custo** | Usa a assinatura/login local da CLI | Pago por uso (token a token) |
+| **Requisito** | `claude`, `codex`, `omp`/`opencode` ou `agy` no `PATH`, autenticado | Nenhuma CLI; só a chave do provedor |
+| **Chave/segredo** | Nada salvo pelo app (login é da CLI) | Chave em `%APPDATA%\EstudosHub\secrets.local.json` (texto puro, fora do repo) |
+| **Ferramentas e arquivos locais** | Sim: lê seu repositório e anexos | Não: o provedor só recebe o prompt |
+| **Provedores** | Claude, Codex, OpenCode Go, Antigravity | Anthropic, OpenAI, Google Gemini, OpenRouter, DeepSeek |
+
+**Garantias ban-safe:** as CLIs rodam com um ambiente limpo — `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`/`OPENAI_BASE_URL`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_GENAI_USE_VERTEXAI`, `OPENROUTER_API_KEY` e `DEEPSEEK_API_KEY` são removidas do subprocesso, então uma variável exportada no seu shell jamais transforma a assinatura em cobrança por token. Chaves também nunca aparecem em SSE, logs ou sessões (redação central) e um `secrets.local.json` corrompido não derruba `/api/providers` (o provedor só fica "não configurado").
+
+**Modelos da API:** a lista curada é o *fallback offline*; quando há chave, o app consulta `GET /models` do provedor (cache de 1 h) e mostra os IDs vigentes.
+
+---
+
+## Criador de Cursos (MVP Base / Plataforma)
+
+Fluxo: **descobrir → revisar estrutura → criar curso → estudar → exportar**.
+
+1. **Descoberta de páginas:** resolve *apex → www*, inclui a home como primeira página, lê `sitemap.xml`/`<sitemapindex>` e `robots.txt`, prioriza o menu da home antes das URLs do sitemap e mantém o hero do `<header>` e páginas WebForms (`<form>`). Duplicatas por barra final são normalizadas; `comissão` não vira "cultura".
+2. **Currículo:** módulo **01 Cultura, Missão e Valores** antes do uso da plataforma; títulos vêm de cabeçalhos reais (nunca dos 90 primeiros caracteres de um parágrafo) e passam por sanitização anti-injeção. O currículo pode ser gerado por IA (JSON validado contra os `chunk_id` reais) ou determinístico, e o preview é editável.
+3. **Estudo:** recuperação BM25 com stopwords PT, filtro por categoria do módulo e o trecho da lição sempre fixado como `[F1]`.
+4. **Pacote `.estudoshub.zip`:** allowlist de arquivos, SHA-256 por arquivo, zip-slip/zip-bomb bloqueados na importação. Na exportação, os cadernos são **regenerados a partir do manifesto** (nunca copiam as notas pessoais do aluno) e `includes_source_text` diz a verdade: o pacote padrão contém o texto das fontes; a opção "só estrutura" exporta sem `chunks.jsonl`. Na importação, todo status volta para `[ ]` e diretivas `:::quiz|eval|task|checkpoint|roadmap` são removidas.
+
+---
+
 ## Pré-requisitos
 
 - **Python 3.12+** e [`uv`](https://docs.astral.sh/uv/)
 - **Node.js 20+** e `npm`
-- **Pelo menos 1 CLI oficial autenticada no `PATH`** (as outras aparecem como opcionais na UI):
-  - **Claude Code:** `claude`
-  - **OpenAI Codex:** `codex`
-  - **OpenCode Go:** `omp` / `opencode`
-  - **Antigravity:** `agy`
+- **Pelo menos 1 CLI oficial autenticada no `PATH`** *(ou uma chave de API de um dos 5 provedores)* — cada pessoa autentica no próprio terminal com a assinatura que já utiliza; nenhum token fica salvo no repositório:
+
+| Provedor | Instalação e Login no terminal |
+|---|---|
+| **Claude Code** | `npm i -g @anthropic-ai/claude-code` → rodar `claude` (login OAuth no navegador) |
+| **OpenAI Codex** | `npm i -g @openai/codex` → rodar `codex login` (conta ChatGPT/OpenAI) |
+| **OpenCode Go / OMP** | `npm i -g opencode-ai` → rodar `opencode auth login` |
+| **Antigravity** | Instalar `agy` → rodar `agy` para autenticar na conta Google |
+
+> Se nenhuma CLI estiver instalada ou autenticada quando você abrir o app, o **EstudosHub** exibe um guia interativo com os comandos prontos para copiar e o botão **Reverificar CLIs**.
 
 ---
 
