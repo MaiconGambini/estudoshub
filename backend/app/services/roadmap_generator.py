@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
@@ -13,14 +14,19 @@ from app.schemas import (
     StudyDetail,
     TutorConfig,
 )
+from app.services.curriculum_validator import render_sizing_rules, validate_step_subtopics
 from app.services.domain_profiles import get_domain_profile
 from app.services.storage import slugify
+
+logger = logging.getLogger(__name__)
 
 _CHECKBOX_OR_BULLET_RE = re.compile(
     r"^\s*(?:[-*+]\s+(?:\[[ xX~pP?]\]\s+)?|\d+[.)]\s+)(.+?)\s*$"
 )
 _INDENTED_LINE_RE = re.compile(r"^(?:\s{2,}|\t)")
 _TRAILING_ID_COMMENT_RE = re.compile(r"\s*<!--\s*id:\s*([a-zA-Z0-9._-]+)\s*-->\s*$")
+_TRAILING_ROLE_COMMENT_RE = re.compile(r"\s*<!--\s*role:\s*([a-zA-Z_]+)\s*-->\s*$")
+_VALID_ROLES = {"setup", "intro", "bridge", "core", "capstone"}
 _STEP_PREFIX_RE = re.compile(r"^(?:0*(\d+))\s*[·:.\-]")
 
 
@@ -50,6 +56,14 @@ def parse_ai_roadmap_lines(
         if id_match:
             explicit_id = id_match.group(1)
             raw_title = raw_title[: id_match.start()].strip()
+
+        explicit_role: str | None = None
+        role_match = _TRAILING_ROLE_COMMENT_RE.search(raw_title)
+        if role_match:
+            candidate_role = role_match.group(1).strip().lower()
+            if candidate_role in _VALID_ROLES:
+                explicit_role = candidate_role
+            raw_title = raw_title[: role_match.start()].strip()
 
         # Limpa marcacoes markdown leves (**titulo**)
         title = re.sub(r"^\*\*(.+?)\*\*$", r"\1", raw_title).strip()
@@ -95,9 +109,17 @@ def parse_ai_roadmap_lines(
                 id=item_id,
                 title=title,
                 status="not_seen",
+                role=explicit_role or (matched_existing.role if matched_existing else "core"),
                 files=list(matched_existing.files) if matched_existing else [],
             )
         )
+
+    for item in items:
+        titles = [sub.title for sub in item.subitems]
+        if titles:
+            report = validate_step_subtopics(item.title, item.role, titles)
+            if report["warnings"]:
+                logger.info("Roadmap step '%s' warnings: %s", item.title, report["warnings"])
 
     return items[:25]
 
@@ -139,8 +161,12 @@ async def generate_roadmap_with_ai(
         "Sua tarefa é produzir APENAS um checklist Markdown de roadmap de estudos.\n"
         "Regras estritas:\n"
         "- Retorne entre 5 e 15 itens objetivos, ordenados progressivamente conforme o domínio.\n"
-        "- Cada passo principal deve estar no formato: - [ ] 01 · Título curto e claro\n"
-        "- Abaixo de cada passo principal, gere 3 a 4 subtópicos indentados (2 espaços) no formato:   - [ ] 1.1 · Subtópico prático\n"
+        "- Cada passo principal deve estar no formato: - [ ] 01 · Título curto e claro <!-- role: setup|intro|bridge|core|capstone -->\n"
+        "- Abaixo de cada passo principal, dimensione os subtópicos pelo papel do passo: "
+        f"{render_sizing_rules()} (2 espaços de indentação, formato:   - [ ] 1.1 · Subtópico).\n"
+        "- Regra de granularidade: 1 subtópico = 1 objetivo de domínio testável de 10–30 min. "
+        "Proibido títulos genéricos como \"Subtópico 1\", \"Tópico 1\", \"Parte 1\", \"Introdução 1\", "
+        "\"Visão geral\", \"Revisão\", \"Checkpoint\", \"Exemplos guiados\", \"Verificação prática\".\n"
         "- Quando houver um id existente de pasta do repositório, preserve no final da linha do passo principal: <!-- id: SLUG -->\n"
         "- Se houver fontes verificadas, alinhe os tópicos às fontes reais sem inventar referências.\n"
         "- Não inclua introduções, despedidas, blocos de código ou explicações fora do checklist."
@@ -204,26 +230,53 @@ async def generate_roadmap_with_ai(
     return parsed, origin
 
 
+_FALLBACK_BY_ROLE: dict[str, list[str]] = {
+    "setup": [
+        "Configurar o ambiente de {topic}",
+        "Primeiro resultado verificável em {topic}",
+    ],
+    "intro": [
+        "Intuição central de {topic}",
+        "Terminologia essencial de {topic}",
+        "Leitura guiada do primeiro exemplo de {topic}",
+    ],
+    "bridge": [
+        "Pré-requisitos aplicados a {topic}",
+        "Fluxo completo de {topic} ponta a ponta",
+        "Casos de borda mais frequentes em {topic}",
+    ],
+    "core": [
+        "Fundamentos de {topic} passo a passo",
+        "Implementação guiada de {topic}",
+        "Diagnóstico de falhas comuns em {topic}",
+        "Desafio aplicado de {topic}",
+    ],
+    "capstone": [
+        "Plano de entrega para {topic}",
+        "Execução do projeto de {topic}",
+        "Revisão crítica dos resultados de {topic}",
+    ],
+}
+
+
 def _fallback_step_subguide(item: RoadmapItem) -> list[str]:
+    """Role-aware, topic-derived fallback. Never emits a generic title."""
     m = _STEP_PREFIX_RE.match(item.title.strip())
     step_num = m.group(1) if m else "1"
     clean_title = re.sub(r"^\d+\s*[·:.\-]\s*", "", item.title.strip()).strip() or item.title.strip()
     if len(clean_title) > 64:
         clean_title = clean_title[:61].rstrip() + "..."
 
+    topic = clean_title
     if item.files:
         sample_files = ", ".join(item.files[:2])
-        return [
-            f"{step_num}.1 · Visão geral e objetivo de {clean_title}",
-            f"{step_num}.2 · Leitura guiada dos arquivos ({sample_files})",
-            f"{step_num}.3 · Mecânica interna, invariantes e casos de borda",
-            f"{step_num}.4 · Verificação prática e checkpoint",
-        ]
+        topic = f"{clean_title} (arquivos: {sample_files})"
+
+    role = (item.role or "core").strip().lower()
+    templates = _FALLBACK_BY_ROLE.get(role, _FALLBACK_BY_ROLE["core"])
     return [
-        f"{step_num}.1 · Fundamentos e intuição de {clean_title}",
-        f"{step_num}.2 · Exemplos guiados e aplicação prática",
-        f"{step_num}.3 · Armadilhas comuns e casos de borda",
-        f"{step_num}.4 · Verificação prática e checkpoint",
+        f"{step_num}.{index} · {template.format(topic=topic)}"
+        for index, template in enumerate(templates, start=1)
     ]
 
 
@@ -237,7 +290,7 @@ async def generate_step_subguide(
     effort: EffortLevel = "medium",
     timeout_seconds: float = 45.0,
 ) -> list[str]:
-    """Break a roadmap step into 3-5 practical ordered subtopics using AI, with deterministic fallback."""
+    """Break a roadmap step into adaptive ordered subtopics using AI, with deterministic fallback."""
     chosen_provider = provider or study.preferred_provider or config.primary_provider
     chosen_model = model or study.preferred_model or config.primary_model
     chosen_effort = effort or study.preferred_effort or config.primary_effort
@@ -255,16 +308,21 @@ async def generate_step_subguide(
     system_prompt = (
         f"Você é o arquiteto de currículo do EstudosHub. Responda exclusivamente em {config.language}.\n"
         f"Domínio: {profile.label} ({profile.id}).\n"
-        "Quebre o passo de estudo informado em 3 a 5 subtópicos práticos e ordenados.\n"
+        "Quebre o passo de estudo informado em subtópicos práticos e ordenados, com quantidade adaptativa: "
+        f"{render_sizing_rules()} — use o papel do passo informado para escolher a faixa.\n"
         "Regras estritas:\n"
+        "1 subtópico = 1 objetivo de domínio testável de 10–30 min. "
+        "Proibido títulos genéricos (\"Subtópico 1\", \"Tópico 1\", \"Parte 1\", \"Introdução 1\", "
+        "\"Visão geral\", \"Revisão\", \"Checkpoint\", \"Exemplos guiados\", \"Verificação prática\").\n"
         f"- Retorne APENAS linhas no formato: - [ ] {step_num}.1 · Título curto do subtópico\n"
         "- Sem introduções, explicações ou blocos de código."
     )
     user_prompt = (
         f"Estudo: {study.title}\n"
-        f"Passo: {item.title}{files_hint}\n"
+        f"Passo: {item.title}\n"
+        f"Papel do passo: {item.role}{files_hint}\n"
         f"Objetivo geral: {study.topic_description or study.title}\n\n"
-        "Liste de 3 a 5 subtópicos práticos em ordem progressiva."
+        "Liste os subtópicos práticos em ordem progressiva, dimensionando pela densidade real do passo."
     )
 
     chunks: list[str] = []
@@ -304,4 +362,7 @@ async def generate_step_subguide(
 
     if len(subtopics) < 2:
         return _fallback_step_subguide(item)
-    return subtopics[:5]
+    report = validate_step_subtopics(item.title, item.role, subtopics)
+    if report["warnings"]:
+        logger.info("Subguide step '%s' warnings: %s", item.title, report["warnings"])
+    return subtopics[:12]
