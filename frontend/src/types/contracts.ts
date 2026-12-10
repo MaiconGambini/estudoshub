@@ -1,8 +1,26 @@
-export type ProviderId = "claude" | "codex" | "opencode" | "antigravity";
-export type EffortLevel = "low" | "medium" | "high";
+export type ProviderId =
+  | "claude"
+  | "codex"
+  | "opencode"
+  | "antigravity"
+  | "anthropic_api"
+  | "openai_api"
+  | "gemini_api"
+  | "openrouter_api"
+  | "deepseek_api";
+export type ProviderTransport = "cli" | "api";
+export type EffortLevel =
+  | "none"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max"
+  | "ultra";
 export type RoadmapStatus = "not_seen" | "studying" | "practicing" | "mastered";
 export type AiStage = "probing" | "explaining" | "practicing";
-export type StudyKind = "local_repo" | "free_topic";
+export type StudyKind = "local_repo" | "free_topic" | "course";
 export type StatusOrigin = "manual" | "observed" | "initial";
 
 export type DomainProfileId =
@@ -10,7 +28,14 @@ export type DomainProfileId =
   | "languages"
   | "math_science"
   | "business_law_finance"
+  | "skill_performance"
+  | "platform_course"
+  | "corporate_onboarding"
   | "general";
+
+export type ProgressionMode = "linear_strict" | "free";
+export type StepRole = "setup" | "intro" | "core" | "bridge" | "capstone";
+export type SubitemLockState = "locked" | "available" | "in_progress" | "mastered";
 
 export type ResearchMode = "model_only" | "web_research";
 export type SourceKind = "youtube" | "url" | "web_search" | "local_file" | "pdf";
@@ -26,6 +51,7 @@ export interface ModelOption {
   provider: ProviderId;
   default_effort: EffortLevel;
   supports_effort: boolean;
+  effort_levels?: EffortLevel[];
 }
 
 export interface ProviderStatus {
@@ -34,7 +60,24 @@ export interface ProviderStatus {
   available: boolean;
   executable: string | null;
   reason?: string | null;
+  transport?: ProviderTransport;
+  billing_note?: string;
+  configured?: boolean;
+  key_hint?: string | null;
   models: ModelOption[];
+}
+
+export interface ApiKeyStatusResponse {
+  provider: ProviderId;
+  configured: boolean;
+  key_hint?: string | null;
+}
+
+export interface ProviderTestResponse {
+  ok: boolean;
+  provider: ProviderId;
+  latency_ms: number;
+  message: string;
 }
 
 export interface PromptSnippet {
@@ -82,12 +125,17 @@ export interface RoadmapSubitem {
   id: string;
   title: string;
   status: RoadmapStatus;
+  lock_state?: SubitemLockState;
+  lock_reason?: string;
+  session_id?: string;
 }
 
 export interface RoadmapItem {
   id: string;
   title: string;
   status: RoadmapStatus;
+  role?: StepRole;
+  module_profile?: DomainProfileId | null;
   files: string[];
   subitems?: RoadmapSubitem[];
 }
@@ -186,6 +234,7 @@ export interface StudySummary {
   data_dir?: string;
   due_reviews_count?: number;
   attempts_count?: number;
+  progression_mode?: ProgressionMode;
 }
 
 export interface SessionSummary {
@@ -218,6 +267,7 @@ export interface StudyDetail {
   preferred_effort?: EffortLevel;
   due_reviews_count?: number;
   attempts_count?: number;
+  progression_mode?: ProgressionMode;
 }
 
 export interface CreateStudyRequest {
@@ -268,8 +318,32 @@ export interface SessionRecord {
   id: string;
   study_slug: string;
   ai_stage: AiStage;
+  item_id?: string | null;
+  subitem_id?: string | null;
+  carryover_summary?: string;
   messages: ChatMessage[];
   side_messages: SideMessage[];
+}
+
+export interface SubitemSessionResponse {
+  session: SessionRecord;
+  item_id: string;
+  subitem_id: string;
+  carryover_summary: string;
+  lock_state: SubitemLockState;
+}
+
+export interface CompletedSubitemInfo {
+  id: string;
+  title: string;
+  item_id: string;
+}
+
+export interface UnlockedSubitemInfo {
+  id: string;
+  title: string;
+  item_id: string;
+  session_id?: string;
 }
 
 export interface PromptPreviewRequest {
@@ -362,6 +436,13 @@ export interface AttemptRecord {
   rubric_results: RubricCriterionResult[];
   runner_passed?: boolean | null;
   confidence?: number | null;
+  question_title?: string;
+  question_text?: string;
+  question_language?: string;
+  quiz_options?: string[];
+  correct_answer?: string;
+  quiz_explanation?: string;
+  tutor_feedback?: string;
   created_at: string;
 }
 
@@ -379,6 +460,13 @@ export interface AttemptCreateRequest {
   rubric_results?: RubricCriterionResult[];
   runner_passed?: boolean | null;
   confidence?: number | null;
+  question_title?: string;
+  question_text?: string;
+  question_language?: string;
+  quiz_options?: string[];
+  correct_answer?: string;
+  quiz_explanation?: string;
+  tutor_feedback?: string;
 }
 
 export interface ReviewItem {
@@ -472,4 +560,97 @@ export interface CodeRunResponse {
   duration_ms: number;
   test_results: CodeTestResult[];
   error?: string | null;
+}
+
+// ─── v4: MVP Criador de Cursos (Base / Plataforma) & .estudoshub.zip ─────────
+
+export interface CourseDiscoveredPage {
+  url: string;
+  title_hint: string;
+  category_hint: "product" | "culture";
+}
+
+export interface CourseDiscoverResponse {
+  root_url: string;
+  pages: CourseDiscoveredPage[];
+  diagnostics?: {
+    apex_redirect?: boolean;
+    sitemap_urls?: number;
+    js_rendered_suspect?: boolean;
+    auth_wall_detected?: boolean;
+    filtered_noise_count?: number;
+    [key: string]: unknown;
+  };
+}
+
+export interface CourseSkippedSource {
+  url?: string;
+  filename?: string;
+  reason: string;
+}
+
+export interface CourseOutlineSubtopic {
+  title: string;
+  chunk_id?: string;
+  quote?: string;
+}
+
+export interface CourseOutlineModule {
+  id: string;
+  title: string;
+  objective?: string;
+  category: "product" | "culture";
+  profile: DomainProfileId;
+  subtopics: CourseOutlineSubtopic[];
+}
+
+export interface CourseDocInput {
+  filename: string;
+  content?: string;
+  content_base64?: string;
+}
+
+export interface CourseBuildRequest {
+  title: string;
+  audience?: string;
+  product_urls?: string[];
+  culture_urls?: string[];
+  product_docs?: CourseDocInput[];
+  culture_docs?: CourseDocInput[];
+  outline_override?: CourseOutlineModule[];
+  use_ai_outline?: boolean;
+  provider?: ProviderId;
+  model?: string;
+}
+
+export interface CourseOutlinePreviewResponse {
+  title: string;
+  modules: CourseOutlineModule[];
+  skipped: CourseSkippedSource[];
+  chunks_count: number;
+  mode: string;
+}
+
+export interface CourseEvidenceReport {
+  verified_count: number;
+  rejected_count: number;
+  coverage_ratio: number;
+}
+
+export interface CourseBuildResponse {
+  study: StudyDetail;
+  evidence_report: CourseEvidenceReport;
+  chunks_count: number;
+  skipped?: CourseSkippedSource[];
+}
+
+export interface SubitemPlacementResponse {
+  study: StudyDetail;
+  completed_subitem?: CompletedSubitemInfo | null;
+  unlocked_subitem?: UnlockedSubitemInfo | null;
+}
+
+export interface CourseImportResponse {
+  study: StudyDetail;
+  imported_files: number;
 }

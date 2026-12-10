@@ -1,19 +1,30 @@
 import type {
   AiStage,
+  ApiKeyStatusResponse,
   AttemptCreateRequest,
   AttemptRecord,
   CodeRunRequest,
   CodeRunResponse,
+  CompletedSubitemInfo,
+  CourseBuildRequest,
+  CourseBuildResponse,
+  CourseDiscoverResponse,
+  CourseImportResponse,
+  CourseOutlinePreviewResponse,
   CreateStudyRequest,
   DomainProfile,
   DomainProfileId,
   ImageAttachment,
   KnowledgeGraph,
   MemoryObserveResponse,
+  ModelOption,
   ObsidianSyncResponse,
+  ProgressionMode,
   PromptPreviewRequest,
   PromptPreviewResponse,
+  ProviderId,
   ProviderStatus,
+  ProviderTestResponse,
   ResearchMode,
   ReviewCompleteRequest,
   ReviewQueueResponse,
@@ -32,7 +43,10 @@ import type {
   StudyKind,
   StudySummary,
   SubguideCreateRequest,
+  SubitemPlacementResponse,
+  SubitemSessionResponse,
   TutorConfig,
+  UnlockedSubitemInfo,
 } from "../types/contracts";
 
 export class ApiError extends Error {
@@ -41,6 +55,40 @@ export class ApiError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+function extractErrorDetail(
+  body: { detail?: unknown; message?: string },
+  fallback: string
+): string {
+  if (typeof body.detail === "string" && body.detail.trim()) {
+    return body.detail;
+  }
+  if (Array.isArray(body.detail)) {
+    const msgs = body.detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object" && "msg" in item) {
+          const msg = (item as { msg?: unknown }).msg;
+          if (typeof msg === "string" && msg.trim()) return msg;
+        }
+        return "";
+      })
+      .filter(Boolean);
+    if (msgs.length > 0) {
+      return msgs.join("; ");
+    }
+  } else if (body.detail && typeof body.detail === "object") {
+    try {
+      return JSON.stringify(body.detail);
+    } catch {
+      // ignore
+    }
+  }
+  if (typeof body.message === "string" && body.message.trim()) {
+    return body.message;
+  }
+  return fallback;
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -56,8 +104,8 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     const raw = await res.text().catch(() => "");
     if (raw) {
       try {
-        const body = JSON.parse(raw) as { detail?: string; message?: string };
-        detail = body.detail || body.message || raw;
+        const body = JSON.parse(raw) as { detail?: unknown; message?: string };
+        detail = extractErrorDetail(body, raw);
       } catch {
         detail = raw;
       }
@@ -72,7 +120,54 @@ export async function getHealth(): Promise<{ ok: boolean; version: string }> {
 }
 
 export async function getProviders(): Promise<{ providers: ProviderStatus[] }> {
-  return requestJson("/api/providers");
+  const data = await requestJson<{
+    providers?: ProviderStatus[];
+    api_providers?: ProviderStatus[];
+  }>("/api/providers");
+  const cli = (data.providers ?? []).map((p) => ({
+    ...p,
+    transport: p.transport ?? ("cli" as const),
+  }));
+  const api = (data.api_providers ?? []).map((p) => ({
+    ...p,
+    transport: p.transport ?? ("api" as const),
+  }));
+  const seen = new Set(cli.map((p) => p.provider));
+  return { providers: [...cli, ...api.filter((p) => !seen.has(p.provider))] };
+}
+
+export async function saveProviderApiKey(
+  providerId: ProviderId,
+  apiKey: string
+): Promise<ApiKeyStatusResponse> {
+  return requestJson(`/api/providers/${encodeURIComponent(providerId)}/key`, {
+    method: "PUT",
+    body: JSON.stringify({ api_key: apiKey }),
+  });
+}
+
+export async function deleteProviderApiKey(
+  providerId: ProviderId
+): Promise<ApiKeyStatusResponse> {
+  return requestJson(`/api/providers/${encodeURIComponent(providerId)}/key`, {
+    method: "DELETE",
+  });
+}
+
+export async function testProviderConnection(
+  providerId: ProviderId,
+  apiKey?: string
+): Promise<ProviderTestResponse> {
+  return requestJson(`/api/providers/${encodeURIComponent(providerId)}/test`, {
+    method: "POST",
+    body: JSON.stringify(apiKey ? { api_key: apiKey } : {}),
+  });
+}
+
+export async function getProviderModels(
+  providerId: ProviderId
+): Promise<{ provider: ProviderId; models: ModelOption[] }> {
+  return requestJson(`/api/providers/${encodeURIComponent(providerId)}/models`);
 }
 
 export async function getConfig(): Promise<TutorConfig> {
@@ -338,6 +433,8 @@ export interface StreamDonePayload {
   notebook_updated?: boolean;
   eval_applied?: boolean;
   due_reviews_count?: number;
+  completed_subitem?: CompletedSubitemInfo | null;
+  unlocked_subitem?: UnlockedSubitemInfo | null;
 }
 
 export interface StreamHandlers {
@@ -365,8 +462,8 @@ async function consumeSse(
     const raw = await res.text().catch(() => "");
     if (raw) {
       try {
-        const json = JSON.parse(raw) as { detail?: string; message?: string };
-        detail = json.detail || json.message || raw;
+        const json = JSON.parse(raw) as { detail?: unknown; message?: string };
+        detail = extractErrorDetail(json, raw);
       } catch {
         detail = raw;
       }
@@ -427,6 +524,14 @@ async function consumeSse(
           typeof parsed.eval_applied === "boolean" ? parsed.eval_applied : undefined,
         due_reviews_count:
           typeof parsed.due_reviews_count === "number" ? parsed.due_reviews_count : undefined,
+        completed_subitem:
+          parsed.completed_subitem && typeof parsed.completed_subitem === "object"
+            ? (parsed.completed_subitem as CompletedSubitemInfo)
+            : null,
+        unlocked_subitem:
+          parsed.unlocked_subitem && typeof parsed.unlocked_subitem === "object"
+            ? (parsed.unlocked_subitem as UnlockedSubitemInfo)
+            : null,
       });
     } else if (eventName === "error") {
       handlers.onError?.(String(parsed.message ?? "Erro no streaming"));
@@ -541,4 +646,87 @@ export async function runCodeSandbox(payload: CodeRunRequest): Promise<CodeRunRe
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+// ─── v4: Trava Progressiva & Sessões Isoladas por Subtópico ──────────────────
+
+export async function getSubitemSession(
+  slug: string,
+  subitemId: string
+): Promise<SubitemSessionResponse> {
+  return requestJson(
+    `/api/studies/${encodeURIComponent(slug)}/subitems/${encodeURIComponent(subitemId)}/session`
+  );
+}
+
+export async function patchProgressionMode(
+  slug: string,
+  progressionMode: ProgressionMode
+): Promise<StudyDetail> {
+  return requestJson(`/api/studies/${encodeURIComponent(slug)}/progression-mode`, {
+    method: "PATCH",
+    body: JSON.stringify({ progression_mode: progressionMode }),
+  });
+}
+
+export async function passSubitemPlacement(
+  slug: string,
+  subitemId: string,
+  payload: { evidence_summary?: string; score_note?: string } = {}
+): Promise<SubitemPlacementResponse> {
+  const res = await requestJson<SubitemPlacementResponse | StudyDetail>(
+    `/api/studies/${encodeURIComponent(slug)}/subitems/${encodeURIComponent(subitemId)}/placement-pass`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+  if ("study" in res && res.study) {
+    return res;
+  }
+  return { study: res as StudyDetail, completed_subitem: null, unlocked_subitem: null };
+}
+
+// ─── v4: MVP Criador de Cursos & Export/Import .estudoshub.zip ───────────────
+
+export async function discoverCoursePages(
+  rootUrl: string,
+  maxUrls = 30
+): Promise<CourseDiscoverResponse> {
+  return requestJson("/api/courses/discover", {
+    method: "POST",
+    body: JSON.stringify({ root_url: rootUrl, max_urls: maxUrls }),
+  });
+}
+
+export async function previewCourseOutline(
+  payload: CourseBuildRequest
+): Promise<CourseOutlinePreviewResponse> {
+  return requestJson("/api/courses/outline", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function buildCourse(
+  payload: CourseBuildRequest
+): Promise<CourseBuildResponse> {
+  return requestJson("/api/courses/build", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function importCourseZip(
+  filename: string,
+  dataBase64: string
+): Promise<CourseImportResponse> {
+  return requestJson("/api/courses/import", {
+    method: "POST",
+    body: JSON.stringify({ filename, data_base64: dataBase64 }),
+  });
+}
+
+export function getExportCourseUrl(slug: string): string {
+  return `/api/studies/${encodeURIComponent(slug)}/export-course`;
 }

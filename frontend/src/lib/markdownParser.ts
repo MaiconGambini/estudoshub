@@ -70,6 +70,13 @@ export interface RoadmapProposalBlock {
   rawMarkdown: string;
 }
 
+export interface PreferenceBlock {
+  type: "preference";
+  id: string;
+  action: "add" | "remove" | "clear";
+  rule: string;
+}
+
 export interface MarkdownSegment {
   type: "markdown";
   id: string;
@@ -83,9 +90,10 @@ export type ParsedSegment =
   | NudgeBlock
   | RoadmapProposalBlock
   | TaskBlock
-  | EvalBlock;
+  | EvalBlock
+  | PreferenceBlock;
 
-const BLOCK_OPEN_RE = /^:::(quiz|checkpoint|nudge|roadmap|progress|task|eval)\s*$/;
+const BLOCK_OPEN_RE = /^:::(quiz|checkpoint|nudge|roadmap|progress|task|eval|preference)\s*$/;
 const BLOCK_CLOSE_RE = /^:::\s*$/;
 
 const VALID_TASK_KINDS = new Set<TaskKind>([
@@ -347,6 +355,22 @@ function parseEvalBlock(id: string, bodyLines: string[]): EvalBlock | null {
   };
 }
 
+function parsePreferenceBlock(id: string, bodyLines: string[]): PreferenceBlock | null {
+  const kv = parseKeyValues(bodyLines);
+  const rawAction = (kv && optionalText(kv.action)?.toLowerCase()) || "add";
+  const action: "add" | "remove" | "clear" =
+    rawAction === "remove" || rawAction === "clear" ? rawAction : "add";
+  const rule =
+    (kv &&
+      (optionalText(kv.rule) ||
+        optionalText(kv.preference) ||
+        optionalText(kv.text) ||
+        optionalText(kv.instruction))) ||
+    bodyLines.join(" ").trim();
+  if (action !== "clear" && !rule) return null;
+  return { type: "preference", id, action, rule };
+}
+
 function parseNudgeBlock(id: string, bodyLines: string[]): NudgeBlock | null {
   const rawText = bodyLines.join("\n").trim();
   if (!rawText) return null;
@@ -444,7 +468,8 @@ export function parseTutorMarkdown(input: string): ParsedSegment[] {
           | "roadmap"
           | "progress"
           | "task"
-          | "eval";
+          | "eval"
+          | "preference";
         const bodyLines: string[] = [];
         let j = i + 1;
         let closed = false;
@@ -467,6 +492,11 @@ export function parseTutorMarkdown(input: string): ParsedSegment[] {
           continue;
         }
 
+        if (kind === "preference" && !closed) {
+          // Aguarda fechamento de :::preference em streaming para renderizar a pill limpa
+          break;
+        }
+
         if (!closed) {
           // Bloco ainda em streaming ou sem fechamento: degrada para markdown normal
           mdBuffer.push(line, ...bodyLines);
@@ -482,6 +512,7 @@ export function parseTutorMarkdown(input: string): ParsedSegment[] {
           else if (kind === "roadmap") parsed = parseRoadmapBlock(blockId, bodyLines);
           else if (kind === "task") parsed = parseTaskBlock(blockId, bodyLines);
           else if (kind === "eval") parsed = parseEvalBlock(blockId, bodyLines);
+          else if (kind === "preference") parsed = parsePreferenceBlock(blockId, bodyLines);
         } catch {
           parsed = null;
         }
