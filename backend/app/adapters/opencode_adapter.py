@@ -20,6 +20,10 @@ REGRA BAN-SAFE (HARD RULE):
 from __future__ import annotations
 
 import asyncio
+import json
+import subprocess
+import threading
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -30,13 +34,16 @@ from .base import (
     ModelOption,
     ProviderId,
     ProviderStatus,
-    validate_model_id,
     StreamEvent,
+    build_cli_env,
     build_combined_prompt,
     detect_ai_stage,
+    normalize_effort_levels,
     parse_json_line,
+    pick_default_effort,
     resolve_executable,
     run_cli_lines,
+    validate_model_id,
 )
 
 OPENCODE_MODELS: list[ModelOption] = [
@@ -44,20 +51,142 @@ OPENCODE_MODELS: list[ModelOption] = [
         id="opencode-go/deepseek-v4.1-flash",
         label="DeepSeek 4.1 Flash",
         provider="opencode",
-        default_effort="medium",
+        default_effort="high",
         supports_effort=True,
+        effort_levels=("low", "high", "max"),
     ),
     ModelOption(
-        id="opencode-go/qwen3-coder",
-        label="Qwen 3 Coder",
+        id="opencode-go/deepseek-v4-pro",
+        label="DeepSeek V4 Pro",
+        provider="opencode",
+        default_effort="high",
+        supports_effort=True,
+        effort_levels=("low", "high", "max"),
+    ),
+    ModelOption(
+        id="opencode-go/qwen4-max",
+        label="Qwen4 Max",
         provider="opencode",
         default_effort="medium",
         supports_effort=True,
+        effort_levels=("minimal", "low", "medium", "high"),
+    ),
+    ModelOption(
+        id="opencode-go/glm-5.3",
+        label="GLM-5.3",
+        provider="opencode",
+        default_effort="high",
+        supports_effort=True,
+        effort_levels=("low", "high", "max"),
     ),
 ]
 
+_OMP_PREFERRED_IDS: tuple[str, ...] = (
+    "opencode-go/deepseek-v4.1-flash",
+    "opencode-go/deepseek-v4-pro",
+    "opencode-go/qwen4-max",
+    "opencode-go/qwen3.8-flash",
+    "opencode-go/glm-5.3",
+    "opencode-go/kimi-k2.5",
+)
+_OMP_MODELS_CACHE_TTL = 3600.0
+_OMP_MODELS_CACHE: dict[str, tuple[float, list[ModelOption]]] = {}
+_OMP_MODELS_LOCK = threading.Lock()
 
-def _assert_ban_safe_model(model: str) -> None:
+
+def parse_omp_models_json(raw_json: str) -> list[ModelOption]:
+    """Parse `omp models opencode-go --json` keeping ban-safe models with exact thinking levels."""
+    try:
+        payload = json.loads(raw_json or "{}")
+    except json.JSONDecodeError:
+        return []
+    entries = payload.get("models") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        return []
+
+    by_selector: dict[str, ModelOption] = {}
+    fallback_order: list[str] = []
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        selector = str(item.get("selector") or "").strip()
+        if not selector and item.get("provider") and item.get("id"):
+            selector = f"{item['provider']}/{item['id']}"
+        if not selector:
+            continue
+        lower = selector.lower()
+        if (
+            "antigravity" in lower
+            or "gemini-4-" in lower
+            or "-free" in lower
+            or "-contributor" in lower
+            or "-preview" in lower
+            or "-exp" in lower
+        ):
+            continue
+        try:
+            _assert_ban_safe_model(selector)
+        except ValueError:
+            continue
+        raw_thinking = item.get("thinking") or []
+        levels = normalize_effort_levels(raw_thinking if isinstance(raw_thinking, list) else [])
+        supports = bool(levels)
+        label = str(item.get("name") or item.get("id") or selector).strip()
+        by_selector[selector] = ModelOption(
+            id=selector,
+            label=label,
+            provider="opencode",
+            default_effort=pick_default_effort(levels, "medium"),
+            supports_effort=supports,
+            effort_levels=levels,
+        )
+        fallback_order.append(selector)
+
+    selected = [by_selector[s] for s in _OMP_PREFERRED_IDS if s in by_selector]
+    if not selected:
+        selected = [by_selector[s] for s in fallback_order[:6]]
+    return selected
+
+
+def discover_opencode_models(executable: str | None) -> list[ModelOption]:
+    """Query `omp models opencode-go --json` (cached 1h) with curated fallback."""
+    if not executable or not _is_omp_executable(executable) or not Path(executable).is_file():
+        return list(OPENCODE_MODELS)
+    now = time.monotonic()
+    with _OMP_MODELS_LOCK:
+        cached = _OMP_MODELS_CACHE.get(executable)
+    if cached and now - cached[0] < _OMP_MODELS_CACHE_TTL:
+        return list(cached[1])
+    try:
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proc = subprocess.run(
+            [executable, "models", "opencode-go", "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=build_cli_env(),
+            timeout=6.0,
+            creationflags=creationflags,
+            check=False,
+        )
+        parsed = parse_omp_models_json(proc.stdout) if proc.returncode == 0 else []
+    except Exception:
+        parsed = []
+    models = parsed if parsed else list(OPENCODE_MODELS)
+    with _OMP_MODELS_LOCK:
+        _OMP_MODELS_CACHE[executable] = (now, models)
+    return list(models)
+
+
+def _is_windows_shim(executable: str | None) -> bool:
+    """True for .cmd/.bat shims whose argv is re-parsed by cmd.exe."""
+    if not executable:
+        return False
+    return Path(executable).suffix.lower() in {".cmd", ".bat"}
+
+
+def _assert_ban_safe_model(model: str) -> str:
     safe_model = validate_model_id(model)
     lower = safe_model.lower()
     if (
@@ -69,6 +198,7 @@ def _assert_ban_safe_model(model: str) -> None:
             f"Proibido rodar modelo Antigravity ('{model}') via OpenCode/OMP. "
             "Use o adapter oficial 'antigravity' (agy.exe)."
         )
+    return safe_model
 
 
 def _is_omp_executable(executable: str) -> bool:
@@ -133,7 +263,7 @@ class OpenCodeAdapter:
             available=exe is not None,
             executable=exe,
             reason=None if exe else "omp.exe / opencode não encontrados no PATH.",
-            models=list(OPENCODE_MODELS),
+            models=discover_opencode_models(exe) if exe else list(OPENCODE_MODELS),
         )
 
     def build_command(
@@ -146,26 +276,28 @@ class OpenCodeAdapter:
         effort: EffortLevel = "medium",
         cwd: str | None = None,
     ) -> tuple[list[str], str]:
-        _assert_ban_safe_model(model)
+        safe_model = _assert_ban_safe_model(model)
 
         if _is_omp_executable(executable):
+            shim = _is_windows_shim(executable)
             args = [
                 "-p",
                 "--mode=json",
-                f"--model={model}",
+                f"--model={safe_model}",
                 f"--thinking={effort}",
             ]
-            if cwd:
+            if cwd and not shim:
                 args.append(f"--cwd={cwd}")
             sys_clean = system_prompt.strip()
-            if sys_clean and len(sys_clean) <= MAX_INLINE_FLAG_CHARS:
+            # cmd.exe re-parses argv for .cmd/.bat shims: keep prompts on stdin.
+            if not shim and sys_clean and len(sys_clean) <= MAX_INLINE_FLAG_CHARS:
                 args.append(f"--system-prompt={sys_clean}")
                 stdin_prompt = user_prompt
             else:
                 stdin_prompt = build_combined_prompt(system_prompt, user_prompt)
             return args, stdin_prompt
 
-        args = ["run", "--format", "json", "--model", model]
+        args = ["run", "--format", "json", "--model", safe_model]
         stdin_prompt = build_combined_prompt(system_prompt, user_prompt)
         return args, stdin_prompt
 
