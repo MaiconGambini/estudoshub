@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import queue
 import re
 import shutil
 import subprocess
@@ -14,8 +13,59 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol
 
-ProviderId = Literal["claude", "codex", "opencode", "antigravity"]
-EffortLevel = Literal["low", "medium", "high"]
+ProviderId = Literal[
+    "claude",
+    "codex",
+    "opencode",
+    "antigravity",
+    "anthropic_api",
+    "openai_api",
+    "gemini_api",
+    "openrouter_api",
+    "deepseek_api",
+]
+EffortLevel = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+EFFORT_ORDER: tuple[EffortLevel, ...] = (
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+)
+_EFFORT_SET: frozenset[str] = frozenset(EFFORT_ORDER)
+ApiTransport = Literal["cli", "api"]
+
+
+def normalize_effort_levels(raw_levels: Sequence[str]) -> tuple[EffortLevel, ...]:
+    """Filter unknown strings and return effort levels in canonical low->high order."""
+    seen: set[str] = set()
+    for item in raw_levels:
+        clean = str(item or "").strip().lower()
+        if clean in _EFFORT_SET:
+            seen.add(clean)
+    return tuple(lvl for lvl in EFFORT_ORDER if lvl in seen)
+
+
+def pick_default_effort(
+    effort_levels: Sequence[EffortLevel],
+    preferred: str | None = "medium",
+) -> EffortLevel:
+    """Choose preferred default if supported, else medium/high/first supported level."""
+    levels = tuple(effort_levels)
+    if not levels:
+        return "medium"
+    if preferred and preferred in levels:
+        return preferred  # type: ignore[return-value]
+    for fallback in ("medium", "high", "low"):
+        if fallback in levels:
+            return fallback  # type: ignore[return-value]
+    return levels[0]
+
+CLI_BILLING_NOTE = "Usa sua assinatura/login local da CLI"
+API_BILLING_NOTE = "Pago por uso via API Key"
 
 # Threshold below which system prompts are safe as CLI flags on Windows (CreateProcess limit is 32KB).
 MAX_INLINE_FLAG_CHARS = 6000
@@ -28,6 +78,13 @@ class ModelOption:
     provider: ProviderId
     default_effort: EffortLevel = "medium"
     supports_effort: bool = True
+    effort_levels: tuple[EffortLevel, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.supports_effort and not self.effort_levels:
+            object.__setattr__(self, "effort_levels", ("low", "medium", "high"))
+        elif not self.supports_effort and self.effort_levels:
+            object.__setattr__(self, "effort_levels", ())
 
 
 @dataclass(frozen=True)
@@ -38,6 +95,11 @@ class ProviderStatus:
     executable: str | None
     reason: str | None = None
     models: list[ModelOption] = field(default_factory=list)
+    transport: ApiTransport = "cli"
+    billing_note: str = ""
+    configured: bool = False
+    # Masked hint only ("sk-ant…9999"); the raw key must never enter a status.
+    key_hint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -121,12 +183,45 @@ def parse_json_line(line: str) -> dict | None:
 
 
 _SAFE_MODEL_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,80}$")
+# Path-safe ids never reach a URL path segment: no "/" (traversal) and no ":".
+_PATH_SAFE_MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
+
+# Environment variables that turn a CLI into a paid API client. A CLI turn must
+# bill the local subscription, never an inherited API key, so these are removed
+# from every CLI subprocess (async and threaded paths share `build_cli_env`).
+STRIPPED_CLI_ENV_VARS = frozenset(
+    {
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "GOOGLE_GENAI_USE_VERTEXAI",
+        "OPENROUTER_API_KEY",
+        "DEEPSEEK_API_KEY",
+    }
+)
 
 
-def validate_model_id(model: str) -> str:
-    """Validate CLI model identifier against shell metacharacters and arbitrary injection."""
+def build_cli_env() -> dict[str, str]:
+    """Environment for CLI subprocesses: provider API keys removed, UTF-8 forced."""
+    env = {key: value for key, value in os.environ.items() if key.upper() not in STRIPPED_CLI_ENV_VARS}
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+def validate_model_id(model: str, *, path_safe: bool = False) -> str:
+    """Validate a model identifier against shell metacharacters and injection.
+
+    ``path_safe=True`` is required whenever the id is interpolated into a URL
+    path: ``..`` is rejected everywhere, and a path-safe id is restricted to
+    ``[A-Za-z0-9._-]``, so ``x/../../v1beta/files`` cannot reach the provider.
+    """
     clean = (model or "").strip()
-    if not clean or not _SAFE_MODEL_RE.match(clean):
+    pattern = _PATH_SAFE_MODEL_RE if path_safe else _SAFE_MODEL_RE
+    if not clean or ".." in clean or not pattern.match(clean):
         raise ValueError(f"Identificador de modelo inválido: {model!r}")
     return clean
 
@@ -207,11 +302,16 @@ async def _run_cli_lines_threaded(
 ) -> AsyncIterator[str]:
     """Thread-backed subprocess runner that works even under WindowsSelectorEventLoop (uvicorn --reload)."""
     creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    # bufsize=0 (unbuffered FileIO) is CRITICAL on Windows: BufferedReader.read(65536)
+    # blocks until 64 KB accumulate or EOF, freezing token-by-token streaming for seconds
+    # on verbose stream-json CLIs like Claude Opus. Unbuffered read(4096) returns
+    # immediately as soon as the OS pipe delivers any bytes.
     proc = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        bufsize=0,
         cwd=cwd or None,
         env=env,
         creationflags=creationflags,
@@ -238,7 +338,14 @@ async def _run_cli_lines_threaded(
         assert proc.stdin is not None
         try:
             assert stdin_text is not None
-            proc.stdin.write(stdin_text.encode("utf-8"))
+            raw = stdin_text.encode("utf-8")
+            view = memoryview(raw)
+            written = 0
+            while written < len(raw):
+                n = proc.stdin.write(view[written:])
+                if not n:
+                    break
+                written += n
             proc.stdin.flush()
             proc.stdin.close()
         except BaseException as exc:
@@ -251,7 +358,7 @@ async def _run_cli_lines_threaded(
         buf = bytearray()
         try:
             while True:
-                chunk = proc.stdout.read(65536)
+                chunk = proc.stdout.read(4096)
                 if not chunk:
                     if buf:
                         text = bytes(buf).decode("utf-8", errors="replace").rstrip("\r")
@@ -333,14 +440,13 @@ async def run_cli_lines(
     Execute a CLI subprocess asynchronously and yield decoded stdout lines.
 
     - Forces PYTHONUTF8=1 and PYTHONIOENCODING=utf-8.
+    - Strips every provider API-key variable so the CLI bills the local login.
     - Sends prompts via stdin to avoid Windows CreateProcess 32KB argument limits.
     - Guarantees full process-tree termination on timeout or cancellation.
     - Falls back automatically to thread-backed Popen when running under WindowsSelectorEventLoop.
     """
     cmd = _build_subprocess_cmd(executable, args)
-    env = os.environ.copy()
-    env["PYTHONUTF8"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
+    env = build_cli_env()
 
     try:
         proc = await asyncio.create_subprocess_exec(

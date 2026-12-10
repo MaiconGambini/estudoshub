@@ -17,22 +17,38 @@ REGRA BAN-SAFE (HARD RULE):
 from __future__ import annotations
 
 import asyncio
+import re
+import subprocess
+import threading
+import time
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 from .base import (
     CliExecutionError,
     EffortLevel,
     ModelOption,
-    validate_model_id,
     ProviderId,
     ProviderStatus,
     StreamEvent,
+    build_cli_env,
     build_combined_prompt,
     detect_ai_stage,
+    normalize_effort_levels,
     parse_json_line,
+    pick_default_effort,
     resolve_executable,
     run_cli_lines,
+    validate_model_id,
 )
+
+
+def _is_windows_shim(executable: str | None) -> bool:
+    """True for .cmd/.bat shims whose argv is re-parsed by cmd.exe."""
+    if not executable:
+        return False
+    return Path(executable).suffix.lower() in {".cmd", ".bat"}
+
 
 ANTIGRAVITY_MODELS: list[ModelOption] = [
     ModelOption(
@@ -41,6 +57,7 @@ ANTIGRAVITY_MODELS: list[ModelOption] = [
         provider="antigravity",
         default_effort="medium",
         supports_effort=True,
+        effort_levels=("low", "medium", "high", "xhigh"),
     ),
     ModelOption(
         id="gemini-4-hydrogen",
@@ -48,8 +65,105 @@ ANTIGRAVITY_MODELS: list[ModelOption] = [
         provider="antigravity",
         default_effort="medium",
         supports_effort=True,
+        effort_levels=("low", "medium", "high", "xhigh"),
+    ),
+    ModelOption(
+        id="gemini-4-carbon",
+        label="Gemini 4 Carbon",
+        provider="antigravity",
+        default_effort="medium",
+        supports_effort=True,
+        effort_levels=("low", "medium", "high"),
     ),
 ]
+
+_AGY_EFFORT_SUFFIX_RE = re.compile(r"^(?P<base>.+)-(?P<effort>none|minimal|low|medium|high|xhigh|max|ultra)$")
+_AGY_LABEL_SUFFIX_RE = re.compile(r"\s*\((?:none|minimal|low|medium|high|xhigh|max|ultra)\)\s*$", re.IGNORECASE)
+_AGY_MODELS_CACHE_TTL = 3600.0
+_AGY_MODELS_CACHE: dict[str, tuple[float, list[ModelOption]]] = {}
+_AGY_MODELS_LOCK = threading.Lock()
+
+
+def parse_agy_models_output(output: str) -> list[ModelOption]:
+    """Parse `agy models` TSV lines into grouped ModelOption entries with exact effort_levels."""
+    grouped_levels: dict[str, list[str]] = {}
+    grouped_labels: dict[str, str] = {}
+    order: list[str] = []
+
+    for raw_line in (output or "").splitlines():
+        line = raw_line.strip()
+        if not line or "\t" not in line:
+            continue
+        model_id, raw_label = [part.strip() for part in line.split("\t", 1)]
+        if not model_id or "orchestrator" in model_id.lower():
+            continue
+        match = _AGY_EFFORT_SUFFIX_RE.match(model_id)
+        if match:
+            base_id = match.group("base")
+            effort = match.group("effort").lower()
+            clean_label = _AGY_LABEL_SUFFIX_RE.sub("", raw_label).strip() or base_id
+            if base_id not in grouped_levels:
+                grouped_levels[base_id] = []
+                grouped_labels[base_id] = clean_label
+                order.append(base_id)
+            grouped_levels[base_id].append(effort)
+        else:
+            if model_id not in grouped_levels:
+                grouped_levels[model_id] = []
+                grouped_labels[model_id] = raw_label or model_id
+                order.append(model_id)
+
+    curated_order = [m.id for m in ANTIGRAVITY_MODELS]
+    sorted_ids = [mid for mid in curated_order if mid in grouped_levels] + [
+        mid for mid in order if mid not in curated_order
+    ]
+
+    result: list[ModelOption] = []
+    for base_id in sorted_ids:
+        levels = normalize_effort_levels(grouped_levels[base_id])
+        supports = bool(levels)
+        result.append(
+            ModelOption(
+                id=base_id,
+                label=grouped_labels[base_id],
+                provider="antigravity",
+                default_effort=pick_default_effort(levels, "medium"),
+                supports_effort=supports,
+                effort_levels=levels,
+            )
+        )
+    return result
+
+
+def discover_agy_models(executable: str | None) -> list[ModelOption]:
+    """Query `agy models` (cached 1h) with instant fallback to ANTIGRAVITY_MODELS."""
+    if not executable or not Path(executable).is_file():
+        return list(ANTIGRAVITY_MODELS)
+    now = time.monotonic()
+    with _AGY_MODELS_LOCK:
+        cached = _AGY_MODELS_CACHE.get(executable)
+    if cached and now - cached[0] < _AGY_MODELS_CACHE_TTL:
+        return list(cached[1])
+    try:
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proc = subprocess.run(
+            [executable, "models"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=build_cli_env(),
+            timeout=5.0,
+            creationflags=creationflags,
+            check=False,
+        )
+        parsed = parse_agy_models_output(proc.stdout) if proc.returncode == 0 else []
+    except Exception:
+        parsed = []
+    models = parsed if parsed else list(ANTIGRAVITY_MODELS)
+    with _AGY_MODELS_LOCK:
+        _AGY_MODELS_CACHE[executable] = (now, models)
+    return list(models)
 
 
 def _extract_agy_text(event: dict, *, saw_deltas: bool) -> tuple[str | None, str | None, bool]:
@@ -128,7 +242,7 @@ class AntigravityAdapter:
             available=exe is not None,
             executable=exe,
             reason=None if exe else "agy.exe oficial não encontrado no PATH.",
-            models=list(ANTIGRAVITY_MODELS),
+            models=discover_agy_models(exe) if exe else list(ANTIGRAVITY_MODELS),
         )
 
     def build_command(
@@ -139,7 +253,27 @@ class AntigravityAdapter:
         model: str,
         effort: EffortLevel = "medium",
         extra_dirs: list[str] | None = None,
+        executable: str | None = None,
     ) -> tuple[list[str], str | None]:
+        safe_model = validate_model_id(model)
+        args = [
+            "--output-format",
+            "stream-json",
+            "--model",
+            safe_model,
+            "--effort",
+            effort,
+            "--disable-slash-commands",
+            "--sandbox",
+        ]
+
+        if _is_windows_shim(executable):
+            # cmd.exe re-parses argv for .cmd/.bat: keep every prompt off the
+            # command line. --add-dir paths are also omitted (paths may carry
+            # cmd metacharacters); agy officially ships as agy.exe only.
+            args.append("-p")
+            return args, build_combined_prompt(system_prompt, user_prompt)
+
         # agy.exe exige argumento explicito em --print=<prompt> (Go flag parser)
         # e --output-format deve vir antes de --print para nao ser engolido por -p.
         # IMPORTANTE: se exceder o limite seguro do argv no Windows, NUNCA truncar o
@@ -164,17 +298,6 @@ class AntigravityAdapter:
             combined = build_combined_prompt(sys_part, user_part)
             if len(combined) > max_argv_prompt:
                 combined = combined[-max_argv_prompt:]
-        safe_model = validate_model_id(model)
-        args = [
-            "--output-format",
-            "stream-json",
-            "--model",
-            safe_model,
-            "--effort",
-            effort,
-            "--disable-slash-commands",
-            "--sandbox",
-        ]
         for d in extra_dirs or []:
             if d:
                 args.extend(["--add-dir", d])
@@ -203,6 +326,7 @@ class AntigravityAdapter:
             model=model,
             effort=effort,
             extra_dirs=extra_dirs,
+            executable=exe,
         )
 
         chunks: list[str] = []

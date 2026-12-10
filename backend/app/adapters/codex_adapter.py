@@ -14,7 +14,9 @@ Flags observadas em `codex exec --help` (Windows 11):
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 from .base import (
     CliExecutionError,
@@ -23,13 +25,23 @@ from .base import (
     ProviderId,
     ProviderStatus,
     StreamEvent,
-    validate_model_id,
     build_combined_prompt,
     detect_ai_stage,
+    normalize_effort_levels,
     parse_json_line,
+    pick_default_effort,
     resolve_executable,
     run_cli_lines,
+    validate_model_id,
 )
+
+
+def _is_windows_shim(executable: str | None) -> bool:
+    """True for .cmd/.bat shims whose argv is re-parsed by cmd.exe."""
+    if not executable:
+        return False
+    return Path(executable).suffix.lower() in {".cmd", ".bat"}
+
 
 CODEX_MODELS: list[ModelOption] = [
     ModelOption(
@@ -38,15 +50,67 @@ CODEX_MODELS: list[ModelOption] = [
         provider="codex",
         default_effort="medium",
         supports_effort=True,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     ModelOption(
         id="gpt-5.6-luna",
-        label="GPT-5.6",
+        label="GPT-5.6 Luna",
         provider="codex",
         default_effort="medium",
         supports_effort=True,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
 ]
+
+
+def parse_codex_models_cache(payload: dict) -> list[ModelOption]:
+    """Extract visible Codex models and their exact supported_reasoning_levels."""
+    raw_models = payload.get("models")
+    if not isinstance(raw_models, list):
+        return []
+    result: list[ModelOption] = []
+    for item in raw_models:
+        if not isinstance(item, dict):
+            continue
+        if item.get("visibility") != "list":
+            continue
+        slug = str(item.get("slug") or "").strip()
+        if not slug:
+            continue
+        label = str(item.get("display_name") or slug).strip()
+        raw_levels = item.get("supported_reasoning_levels") or []
+        extracted = [
+            entry.get("effort") if isinstance(entry, dict) else str(entry)
+            for entry in raw_levels
+        ]
+        levels = normalize_effort_levels(extracted)
+        supports = bool(levels)
+        default_lvl = pick_default_effort(levels, str(item.get("default_reasoning_level") or "medium"))
+        result.append(
+            ModelOption(
+                id=slug,
+                label=label,
+                provider="codex",
+                default_effort=default_lvl,
+                supports_effort=supports,
+                effort_levels=levels,
+            )
+        )
+    return result
+
+
+def discover_codex_models(cache_path: Path | None = None) -> list[ModelOption]:
+    """Read `~/.codex/models_cache.json` (instant local file) with curated fallback."""
+    target = cache_path or (Path.home() / ".codex" / "models_cache.json")
+    try:
+        if target.is_file():
+            payload = json.loads(target.read_text(encoding="utf-8"))
+            parsed = parse_codex_models_cache(payload)
+            if parsed:
+                return parsed
+    except Exception:
+        pass
+    return list(CODEX_MODELS)
 
 
 def _extract_codex_text(event: dict) -> tuple[str | None, str | None]:
@@ -96,7 +160,7 @@ class CodexAdapter:
             available=exe is not None,
             executable=exe,
             reason=None if exe else "codex.exe não encontrado no PATH.",
-            models=list(CODEX_MODELS),
+            models=discover_codex_models() if (exe and Path(exe).is_file()) else list(CODEX_MODELS),
         )
 
     def build_command(
@@ -107,6 +171,7 @@ class CodexAdapter:
         model: str,
         effort: EffortLevel = "medium",
         cwd: str | None = None,
+        executable: str | None = None,
     ) -> tuple[list[str], str]:
         safe_model = validate_model_id(model)
         args = [
@@ -120,7 +185,9 @@ class CodexAdapter:
             "-s",
             "read-only",
         ]
-        if cwd:
+        # cwd is applied to the subprocess itself; only promise it in argv for
+        # real executables, never for a .cmd shim (path chars reach cmd.exe).
+        if cwd and not _is_windows_shim(executable):
             args.extend(["-C", cwd])
         args.append("-")
         stdin_prompt = build_combined_prompt(system_prompt, user_prompt)
@@ -147,6 +214,7 @@ class CodexAdapter:
             model=model,
             effort=effort,
             cwd=cwd,
+            executable=exe,
         )
 
         chunks: list[str] = []

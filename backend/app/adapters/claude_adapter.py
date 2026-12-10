@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 from .base import (
     MAX_INLINE_FLAG_CHARS,
@@ -32,6 +33,18 @@ from .base import (
     run_cli_lines,
 )
 
+
+def _is_windows_shim(executable: str | None) -> bool:
+    """True when the resolved executable is a .cmd/.bat shim parsed by cmd.exe.
+
+    Any argument passed to such a shim goes through cmd.exe, where ``%VAR%``,
+    ``^``, ``&``, ``|`` and ``>`` are interpreted. Prompts must travel via stdin.
+    """
+    if not executable:
+        return False
+    return Path(executable).suffix.lower() in {".cmd", ".bat"}
+
+
 CLAUDE_MODELS: list[ModelOption] = [
     ModelOption(
         id="claude-opus-5-5",
@@ -39,6 +52,7 @@ CLAUDE_MODELS: list[ModelOption] = [
         provider="claude",
         default_effort="medium",
         supports_effort=True,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
     ModelOption(
         id="claude-sonnet-5-5",
@@ -46,6 +60,7 @@ CLAUDE_MODELS: list[ModelOption] = [
         provider="claude",
         default_effort="medium",
         supports_effort=True,
+        effort_levels=("low", "medium", "high", "xhigh", "max"),
     ),
 ]
 
@@ -111,8 +126,17 @@ class ClaudeAdapter:
         user_prompt: str,
         model: str,
         effort: EffortLevel = "medium",
+        executable: str | None = None,
+        allow_repo_read: bool = False,
     ) -> tuple[list[str], str]:
         safe_model = validate_model_id(model)
+        # Never allow write/shell/plan-mode tools; for non-repo studies (free_topic/course),
+        # also block filesystem read tools so Claude cannot inspect EstudosHub's own repo.
+        disallowed = (
+            "Bash,Edit,Write,NotebookEdit,EnterPlanMode,ExitPlanMode"
+            if allow_repo_read
+            else "Bash,Edit,Write,NotebookEdit,EnterPlanMode,ExitPlanMode,Read,Glob,Grep,Agent"
+        )
         args = [
             "-p",
             "--output-format",
@@ -126,10 +150,11 @@ class ClaudeAdapter:
             "--permission-mode",
             "plan",
             "--disallowedTools",
-            "Bash,Edit,Write,NotebookEdit",
+            disallowed,
         ]
         sys_clean = system_prompt.strip()
-        if sys_clean and len(sys_clean) <= MAX_INLINE_FLAG_CHARS:
+        # A .cmd/.bat shim is parsed by cmd.exe: never place prompt text in argv.
+        if not _is_windows_shim(executable) and sys_clean and len(sys_clean) <= MAX_INLINE_FLAG_CHARS:
             args.extend(["--append-system-prompt", sys_clean])
             stdin_prompt = user_prompt
         else:
@@ -156,6 +181,8 @@ class ClaudeAdapter:
             user_prompt=user_prompt,
             model=model,
             effort=effort,
+            executable=exe,
+            allow_repo_read=bool(cwd),
         )
 
         chunks: list[str] = []
