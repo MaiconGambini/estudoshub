@@ -13,7 +13,6 @@ from app.schemas import SourceRecord, StudyCreateRequest, TutorConfig
 from app.services.prompt_builder import build_prompts
 from app.services.source_ingestor import (
     extract_youtube_video_id,
-    ingest_local_source,
     ingest_youtube_source,
     select_relevant_source_excerpts,
 )
@@ -192,7 +191,7 @@ def test_v2_api_routes_domains_steps_graph_sources_and_research(
     # 1. Domains & Suggest
     doms = client.get("/api/domains")
     assert doms.status_code == 200
-    assert len(doms.json()["domains"]) == 5
+    assert len(doms.json()["domains"]) == 8
 
     sugg = client.post(
         "/api/domains/suggest",

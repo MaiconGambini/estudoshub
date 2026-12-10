@@ -70,7 +70,10 @@ def test_domain_profiles_catalog_and_suggestion() -> None:
         "languages",
         "math_science",
         "business_law_finance",
+        "skill_performance",
         "general",
+        "platform_course",
+        "corporate_onboarding",
     ]
 
     lang = get_domain_profile("languages")

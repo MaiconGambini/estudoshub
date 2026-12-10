@@ -36,10 +36,13 @@ class _FakeSubitemStreamAdapter:
                 "### Cargo e Workspaces\n"
                 "Correto! Voce entendeu como `Cargo.toml` organiza pacotes e workspaces.\n\n"
                 "```rust\nfn main() { println!(\"ok\"); }\n```\n\n"
-                ":::progress\n"
-                "subitem: 1.1\n"
-                "status: mastered\n"
-                "next_subitem: 1.2\n"
+                ":::eval\n"
+                "task_id: q-cargo\n"
+                "outcome: correct\n"
+                "criteria_met:\n"
+                "- Explicou Cargo.toml e workspaces\n"
+                "feedback_summary: Muito bem! Dominou Cargo e workspaces.\n"
+                "next_action: advance\n"
                 ":::\n"
             ),
         )
@@ -73,7 +76,7 @@ def _parse_sse_events(raw_body: str) -> list[tuple[str, dict]]:
 
 def test_domain_profiles_include_diagram_snippet() -> None:
     profiles = list_domain_profiles()
-    assert len(profiles) == 5
+    assert len(profiles) == 8
     for profile in profiles:
         ids = {s.id for s in profile.snippets}
         assert "diagram" in ids, f"Missing diagram snippet in {profile.id}"
@@ -107,7 +110,8 @@ def test_prompt_builder_subguide_mermaid_and_roadmap_subitems() -> None:
         user_message="Pode montar meu plano?",
         history=history_probing,
     )
-    assert "3 a 5 subtópicos" in preview_empty.system_prompt
+    assert "setup" in preview_empty.system_prompt.lower()
+    assert "core" in preview_empty.system_prompt.lower()
     assert "1.1 ·" in preview_empty.system_prompt
     assert "```mermaid" in preview_empty.system_prompt
 
@@ -185,7 +189,19 @@ def test_patch_subitem_and_subguide_api(tmp_path: Path, monkeypatch: pytest.Monk
     sub2_id = step1["subitems"][1]["id"]
     assert detail["active_subitem_id"] == sub1_id
 
-    # 2) PATCH /subitems/{subitem_id}
+    # 2) PATCH locked sub2 under linear_strict -> 409; unlocked sub1 -> 200; in free mode sub2 -> 200
+    res_locked = client.patch(
+        f"/api/studies/{created.slug}/roadmap/01-cargo/subitems/{sub2_id}",
+        json={"status": "practicing", "active": True},
+    )
+    assert res_locked.status_code == 409, res_locked.text
+
+    res_free = client.patch(
+        f"/api/studies/{created.slug}/progression-mode",
+        json={"progression_mode": "free"},
+    )
+    assert res_free.status_code == 200, res_free.text
+
     res_patch = client.patch(
         f"/api/studies/{created.slug}/roadmap/01-cargo/subitems/{sub2_id}",
         json={"status": "practicing", "active": True},
@@ -203,7 +219,7 @@ def test_patch_subitem_and_subguide_api(tmp_path: Path, monkeypatch: pytest.Monk
     )
     assert res_ai_fallback.status_code == 200, res_ai_fallback.text
     step2 = res_ai_fallback.json()["roadmap_items"][1]
-    assert 3 <= len(step2["subitems"]) <= 5
+    assert 2 <= len(step2["subitems"]) <= 12
     assert step2["subitems"][0]["title"].startswith("2.1 ·")
 
     # Patching a subitem on a not_seen step promotes the parent step
@@ -280,13 +296,12 @@ def test_stream_chat_applies_progress_and_auto_syncs_notebook(
     assert done["notebook_updated"] is True
     assert done["active_subitem_id"] == sub2_id
 
-    # Verify subitem 1.1 became mastered and 1.2 became studying + active
+    # Verify subitem 1.1 became mastered and 1.2 became active/unlocked
     updated_study = storage.get_study(created.slug)
     assert updated_study.active_subitem_id == sub2_id
     assert updated_study.roadmap_items[0].subitems[0].status == "mastered"
-    assert updated_study.roadmap_items[0].subitems[1].status == "studying"
+    assert updated_study.roadmap_items[0].subitems[1].lock_state != "locked"
 
     # Verify steps/01-cargo.md notebook was created and populated automatically
     nb = storage.get_step_notebook(created.slug, "01-cargo")
     assert "Cargo e Workspaces" in nb.content_md
-    assert "Acertei o quiz" in nb.content_md

@@ -171,3 +171,78 @@ async def test_adapters_emit_error_event_when_missing_or_failing(monkeypatch: py
     monkeypatch.setattr(claude_adapter, "run_cli_lines", _failing_lines)
     events2 = [ev async for ev in adapter.stream_turn(system_prompt="s", user_prompt="u", model="claude-opus-5-5")]
     assert len(events2) == 1 and events2[0].type == "error" and "auth expired" in events2[0].text
+
+
+def test_dynamic_effort_levels_parsers_per_cli() -> None:
+    agy_tsv = (
+        "gemini-4-neon-high\tGemini 4 Neon (High)\n"
+        "gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\n"
+        "gemini-4-neon-low\tGemini 4 Neon (Low)\n"
+        "gemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n"
+        "gemini-4-carbon-high\tGemini 4 Carbon (High)\n"
+        "gemini-pro-orchestrator-neon\tOrchestrator (Neon)\n"
+    )
+    agy_models = {m.id: m for m in antigravity_adapter.parse_agy_models_output(agy_tsv)}
+    assert agy_models["gemini-4-neon"].effort_levels == ("low", "high", "xhigh")
+    assert agy_models["gemini-4-carbon"].effort_levels == ("medium", "high")
+    assert "gemini-pro-orchestrator-neon" not in agy_models
+
+    codex_cache = {
+        "models": [
+            {
+                "slug": "gpt-6-luna",
+                "display_name": "GPT-6-Luna",
+                "visibility": "list",
+                "default_reasoning_level": "medium",
+                "supported_reasoning_levels": [
+                    {"effort": "low"},
+                    {"effort": "medium"},
+                    {"effort": "high"},
+                    {"effort": "xhigh"},
+                    {"effort": "max"},
+                ],
+            },
+            {
+                "slug": "codex-auto-review",
+                "visibility": "hide",
+                "supported_reasoning_levels": [{"effort": "high"}],
+            },
+        ]
+    }
+    codex_models = {m.id: m for m in codex_adapter.parse_codex_models_cache(codex_cache)}
+    assert list(codex_models.keys()) == ["gpt-6-luna"]
+    assert codex_models["gpt-6-luna"].effort_levels == ("low", "medium", "high", "xhigh", "max")
+
+    omp_json = json.dumps(
+        {
+            "models": [
+                {
+                    "provider": "opencode-go",
+                    "id": "deepseek-v4.1-flash",
+                    "selector": "opencode-go/deepseek-v4.1-flash",
+                    "name": "DeepSeek V4.1 Flash",
+                    "thinking": ["low", "high", "max"],
+                },
+                {
+                    "provider": "opencode-go",
+                    "id": "qwen4-max",
+                    "selector": "opencode-go/qwen4-max",
+                    "name": "Qwen4 Max",
+                    "thinking": ["minimal", "low", "medium", "high"],
+                },
+                {
+                    "provider": "opencode-go",
+                    "id": "gemini-4-argon",
+                    "selector": "opencode-go/gemini-4-argon",
+                    "name": "Gemini 4 Argon",
+                    "thinking": ["low", "medium", "high"],
+                },
+            ]
+        }
+    )
+    omp_models = {m.id: m for m in opencode_adapter.parse_omp_models_json(omp_json)}
+    assert omp_models["opencode-go/deepseek-v4.1-flash"].effort_levels == ("low", "high", "max")
+    assert omp_models["opencode-go/deepseek-v4.1-flash"].default_effort == "high"
+    assert omp_models["opencode-go/qwen4-max"].effort_levels == ("minimal", "low", "medium", "high")
+    assert "opencode-go/gemini-4-argon" not in omp_models
+

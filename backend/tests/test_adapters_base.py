@@ -226,3 +226,31 @@ def test_image_attachment_upload_and_serve(tmp_path, monkeypatch) -> None:
 
     bad = client.get(f"/api/studies/{created.slug}/attachments/..%5Cstudy.json")
     assert bad.status_code in (400, 404)
+
+
+@pytest.mark.asyncio
+async def test_run_cli_lines_threaded_streams_immediately_without_64kb_stall() -> None:
+    """First line must arrive well before EOF (regression for BufferedReader.read(65536) stall)."""
+    from app.adapters.base import _run_cli_lines_threaded, build_cli_env
+
+    script = (
+        "import time; "
+        "print('first-token', flush=True); "
+        "time.sleep(1.5); "
+        "print('second-token', flush=True)"
+    )
+    timestamps: list[tuple[str, float]] = []
+    started = time.monotonic()
+    async for line in _run_cli_lines_threaded(
+        [sys.executable, "-c", script],
+        env=build_cli_env(),
+        stdin_text=None,
+        cwd=None,
+        timeout_seconds=8.0,
+    ):
+        timestamps.append((line, time.monotonic() - started))
+
+    assert [t[0] for t in timestamps] == ["first-token", "second-token"]
+    # First token must stream immediately (< 1.0s), NOT wait for second-token at 1.5s EOF
+    assert timestamps[1][1] - timestamps[0][1] >= 1.0
+

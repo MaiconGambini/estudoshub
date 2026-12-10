@@ -200,11 +200,12 @@ def test_apply_progress_blocks_with_and_without_practice_evidence(tmp_path: Path
     new_active = apply_progress_blocks(
         storage, study.slug, response_no_ev, "01-step", has_practice_evidence=False
     )
-    assert new_active == "01-step--1-2"
+    # v4 invariant: LLM :::progress NEVER advances via next_subitem or promotes to mastered
+    assert new_active == "01-step--1-1"
     s1 = storage.get_study(study.slug)
-    # Guardrail: mastered capped to practicing when has_practice_evidence=False
-    assert s1.roadmap_items[0].subitems[0].status == "practicing"
-    assert s1.roadmap_items[0].subitems[1].status == "studying"
+    assert s1.roadmap_items[0].subitems[0].status == "studying"
+    assert s1.roadmap_items[0].subitems[1].status == "not_seen"
+    assert s1.roadmap_items[0].subitems[1].lock_state == "locked"
 
     response_with_ev = (
         "Mandou bem no quiz!\n\n"
@@ -215,7 +216,9 @@ def test_apply_progress_blocks_with_and_without_practice_evidence(tmp_path: Path
     )
     apply_progress_blocks(storage, study.slug, response_with_ev, "01-step", has_practice_evidence=True)
     s2 = storage.get_study(study.slug)
-    assert s2.roadmap_items[0].subitems[1].status == "mastered"
+    # Locked 1.2 cannot be promoted by :::progress
+    assert s2.roadmap_items[0].subitems[1].status == "not_seen"
+    assert s2.roadmap_items[0].subitems[1].lock_state == "locked"
 
 
 async def test_observe_study_memory_use_llm_false_populates_step_notebook_and_preserves_manual(
