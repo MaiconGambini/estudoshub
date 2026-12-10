@@ -29,6 +29,7 @@ export interface TaskSubmitPayload {
 
 interface TaskChallengeCardProps {
   block: TaskBlock;
+  storageScope?: string;
   disabled?: boolean;
   runnerCapabilities?: RunnerCapability[];
   onSubmitTask?: (payload: TaskSubmitPayload) => void;
@@ -104,6 +105,7 @@ function deterministicShuffle(items: string[], seed: string): string[] {
 
 export function TaskChallengeCard({
   block,
+  storageScope,
   disabled,
   runnerCapabilities,
   onSubmitTask,
@@ -111,7 +113,7 @@ export function TaskChallengeCard({
   onRequestNudge,
   onSkipExplain,
 }: TaskChallengeCardProps) {
-  const storageKey = `extudos:task:${block.taskId}`;
+  const storageKey = `extudos:v2:task:${storageScope || "default"}:${block.taskId}:${hashString(block.prompt).toString(36)}`;
   const isCodeKind = block.kind === "code_full" || block.kind === "debug_drill";
   const isParsonsKind = block.kind === "parsons";
 
@@ -129,6 +131,8 @@ export function TaskChallengeCard({
           thinkingDraft?: string;
           parsonsBlocks?: string[];
           confidence?: number;
+          submitted?: boolean;
+          revisionNumber?: number;
         };
         return {
           responseText:
@@ -143,6 +147,11 @@ export function TaskChallengeCard({
               : initialShuffledBlocks,
           confidence:
             typeof parsed.confidence === "number" ? parsed.confidence : undefined,
+          submitted: typeof parsed.submitted === "boolean" ? parsed.submitted : false,
+          revisionNumber:
+            typeof parsed.revisionNumber === "number" && parsed.revisionNumber >= 1
+              ? parsed.revisionNumber
+              : 1,
         };
       }
     } catch {
@@ -153,6 +162,8 @@ export function TaskChallengeCard({
       thinkingDraft: "",
       parsonsBlocks: initialShuffledBlocks,
       confidence: undefined as number | undefined,
+      submitted: false,
+      revisionNumber: 1,
     };
   });
 
@@ -162,8 +173,8 @@ export function TaskChallengeCard({
   const [confidence, setConfidence] = useState<number | undefined>(initialState.confidence);
   const [showThinking, setShowThinking] = useState(() => Boolean(initialState.thinkingDraft));
 
-  const [revisionNumber, setRevisionNumber] = useState(1);
-  const [submitted, setSubmitted] = useState(false);
+  const [revisionNumber, setRevisionNumber] = useState(initialState.revisionNumber);
+  const [submitted, setSubmitted] = useState(initialState.submitted);
   const [hintsUsed, setHintsUsed] = useState(0);
   const [focusMode, setFocusMode] = useState(false);
 
@@ -180,12 +191,14 @@ export function TaskChallengeCard({
           thinkingDraft,
           parsonsBlocks,
           confidence,
+          submitted,
+          revisionNumber,
         })
       );
     } catch {
       // ignore storage errors
     }
-  }, [storageKey, responseText, thinkingDraft, parsonsBlocks, confidence]);
+  }, [storageKey, responseText, thinkingDraft, parsonsBlocks, confidence, submitted, revisionNumber]);
 
   useEffect(() => {
     if (!focusMode) return;

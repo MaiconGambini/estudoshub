@@ -6,58 +6,111 @@ const MONO = "var(--mono, var(--f-mono, 'JetBrains Mono', ui-monospace, monospac
 
 interface CheckpointCardProps {
   block: CheckpointBlock;
+  storageScope?: string;
+  initialSubmission?: {
+    answer: string;
+    thinkingDraft?: string;
+    submitted: boolean;
+  } | null;
   disabled?: boolean;
-  onSubmitAnswer: (answer: string, thinkingDraft?: string) => void;
+  onSubmitAnswer: (
+    answer: string,
+    thinkingDraft?: string,
+    meta?: { prompt?: string; title?: string; blockId?: string; revisionNumber?: number }
+  ) => void;
   onRequestNudge?: (prompt: string, thinkingDraft?: string) => void;
   onSkipExplain?: (prompt: string, thinkingDraft?: string) => void;
 }
 
+function shortPromptHash(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
 export function CheckpointCard({
   block,
+  storageScope,
+  initialSubmission = null,
   disabled,
   onSubmitAnswer,
   onRequestNudge,
   onSkipExplain,
 }: CheckpointCardProps) {
-  const storageKey = `extudos:checkpoint:${block.id}`;
+  const storageKey = `extudos:v2:checkpoint:${storageScope || "default"}:${block.id}:${shortPromptHash(block.prompt)}`;
   const [initialDraft] = useState(() => {
     try {
       const raw = localStorage.getItem(storageKey);
-      if (!raw) return { answer: "", thinkingDraft: "" };
-      const parsed = JSON.parse(raw) as { answer?: string; thinkingDraft?: string };
-      return {
-        answer: typeof parsed.answer === "string" ? parsed.answer : "",
-        thinkingDraft: typeof parsed.thinkingDraft === "string" ? parsed.thinkingDraft : "",
-      };
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          answer?: string;
+          thinkingDraft?: string;
+          submitted?: boolean;
+          revisionNumber?: number;
+        };
+        return {
+          answer: typeof parsed.answer === "string" ? parsed.answer : initialSubmission?.answer ?? "",
+          thinkingDraft:
+            typeof parsed.thinkingDraft === "string"
+              ? parsed.thinkingDraft
+              : initialSubmission?.thinkingDraft ?? "",
+          submitted:
+            typeof parsed.submitted === "boolean"
+              ? parsed.submitted
+              : Boolean(initialSubmission?.submitted),
+          revisionNumber:
+            typeof parsed.revisionNumber === "number" && parsed.revisionNumber >= 1
+              ? parsed.revisionNumber
+              : 1,
+        };
+      }
     } catch {
-      return { answer: "", thinkingDraft: "" };
+      // ignore storage errors
     }
+    return {
+      answer: initialSubmission?.answer ?? "",
+      thinkingDraft: initialSubmission?.thinkingDraft ?? "",
+      submitted: Boolean(initialSubmission?.submitted),
+      revisionNumber: 1,
+    };
   });
 
   const [answer, setAnswer] = useState(initialDraft.answer);
   const [thinkingDraft, setThinkingDraft] = useState(initialDraft.thinkingDraft);
-  const [submitted, setSubmitted] = useState(false);
-  const [revisionNumber, setRevisionNumber] = useState(1);
+  const [submitted, setSubmitted] = useState(initialDraft.submitted);
+  const [revisionNumber, setRevisionNumber] = useState(initialDraft.revisionNumber);
   const [showNudge, setShowNudge] = useState(false);
   const [showThinking, setShowThinking] = useState(() => Boolean(initialDraft.thinkingDraft));
 
   useEffect(() => {
     try {
-      if (answer || thinkingDraft) {
-        localStorage.setItem(storageKey, JSON.stringify({ answer, thinkingDraft }));
+      if (answer || thinkingDraft || submitted) {
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify({ answer, thinkingDraft, submitted, revisionNumber })
+        );
       } else {
         localStorage.removeItem(storageKey);
       }
     } catch {
       // ignore storage errors
     }
-  }, [storageKey, answer, thinkingDraft]);
+  }, [storageKey, answer, thinkingDraft, submitted, revisionNumber]);
 
   const handleSubmit = () => {
     const trimmed = answer.trim();
     if (!trimmed) return;
     setSubmitted(true);
-    onSubmitAnswer(trimmed, thinkingDraft.trim() || undefined);
+    const blockWithTitle = block as CheckpointBlock & { title?: string };
+    onSubmitAnswer(trimmed, thinkingDraft.trim() || undefined, {
+      prompt: block.prompt,
+      title: blockWithTitle.title || "Checkpoint",
+      blockId: block.id,
+      revisionNumber,
+    });
   };
 
   const handleStartRevision = () => {

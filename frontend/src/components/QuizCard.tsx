@@ -9,14 +9,30 @@ export interface QuizAnswerPayload {
   correctKey: string;
   isCorrect: boolean;
   thinkingDraft?: string;
+  quizOptions?: string[];
+  correctAnswer?: string;
+  quizExplanation?: string;
+  taskId?: string;
 }
 
 interface QuizCardProps {
   block: QuizBlock;
+  storageScope?: string;
+  initialConfirmedKey?: string | null;
+  initialThinkingDraft?: string;
   disabled?: boolean;
   onAnswerQuiz?: (payload: QuizAnswerPayload) => void;
   onRequestNudge?: (question: string, thinkingDraft?: string) => void;
   onSkipExplain?: (question: string, thinkingDraft?: string) => void;
+}
+
+function shortContentHash(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
 }
 
 // Precision Dark (EstudosHub): tokens com fallback, independentes da folha de estilo.
@@ -55,37 +71,75 @@ function optionBadgeStyle(state: OptVisual): React.CSSProperties {
 
 export function QuizCard({
   block,
+  storageScope,
+  initialConfirmedKey = null,
+  initialThinkingDraft = "",
   disabled,
   onAnswerQuiz,
   onRequestNudge,
   onSkipExplain,
 }: QuizCardProps) {
-  const storageKey = `extudos:quiz:${block.id}`;
+  const storageKey = `extudos:v2:quiz:${storageScope || "default"}:${block.id}:${shortContentHash(block.question)}`;
+
+  const readSavedState = () => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          confirmedKey?: string | null;
+          thinkingDraft?: string;
+        };
+        const savedConfirmed =
+          typeof parsed.confirmedKey === "string" &&
+          block.options.some((o) => o.key === parsed.confirmedKey)
+            ? parsed.confirmedKey
+            : null;
+        return {
+          confirmedKey: savedConfirmed ?? initialConfirmedKey,
+          thinkingDraft:
+            typeof parsed.thinkingDraft === "string"
+              ? parsed.thinkingDraft
+              : initialThinkingDraft,
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {
+      confirmedKey: initialConfirmedKey,
+      thinkingDraft: initialThinkingDraft,
+    };
+  };
+
+  const [initialState] = useState(readSavedState);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
-  const [confirmedKey, setConfirmedKey] = useState<string | null>(null);
+  const [confirmedKey, setConfirmedKey] = useState<string | null>(initialState.confirmedKey);
   const [attemptsCount, setAttemptsCount] = useState(0);
   const [retryPrompted, setRetryPrompted] = useState(false);
   const [showNudge, setShowNudge] = useState(false);
-  const [thinkingDraft, setThinkingDraft] = useState(() => {
-    try {
-      return localStorage.getItem(storageKey) ?? "";
-    } catch {
-      return "";
+  const [thinkingDraft, setThinkingDraft] = useState(initialState.thinkingDraft);
+  const [showThinking, setShowThinking] = useState(() => Boolean(initialState.thinkingDraft));
+
+  useEffect(() => {
+    if (!confirmedKey && initialConfirmedKey && block.options.some((o) => o.key === initialConfirmedKey)) {
+      setConfirmedKey(initialConfirmedKey);
     }
-  });
-  const [showThinking, setShowThinking] = useState(() => Boolean(thinkingDraft));
+  }, [confirmedKey, initialConfirmedKey, block.options]);
 
   useEffect(() => {
     try {
-      if (thinkingDraft) {
-        localStorage.setItem(storageKey, thinkingDraft);
+      if (confirmedKey || thinkingDraft) {
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify({ confirmedKey, thinkingDraft })
+        );
       } else {
         localStorage.removeItem(storageKey);
       }
     } catch {
       // ignore storage errors
     }
-  }, [storageKey, thinkingDraft]);
+  }, [storageKey, confirmedKey, thinkingDraft]);
 
   const isAnswered = confirmedKey !== null;
   const isCorrect = confirmedKey === block.answer;
@@ -100,6 +154,10 @@ export function QuizCard({
       correctKey: block.answer,
       isCorrect: opt.key === block.answer,
       thinkingDraft: thinkingDraft.trim() || undefined,
+      quizOptions: block.options.map((o) => `${o.key}) ${o.text}`),
+      correctAnswer: block.answer,
+      quizExplanation: block.explanation || undefined,
+      taskId: block.id,
     });
   };
 

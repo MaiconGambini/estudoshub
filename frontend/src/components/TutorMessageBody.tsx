@@ -21,9 +21,16 @@ interface TutorMessageBodyProps {
   researchMode?: ResearchMode;
   sourcesCount?: number;
   studySlug?: string;
+  sessionId?: string;
+  messageId?: string;
+  nextUserMessage?: { content: string; thinking_draft?: string } | null;
   runnerCapabilities?: RunnerCapability[];
   onAnswerQuiz?: (payload: QuizAnswerPayload) => void;
-  onSubmitCheckpoint: (answer: string, thinkingDraft?: string) => void;
+  onSubmitCheckpoint: (
+    answer: string,
+    thinkingDraft?: string,
+    meta?: { prompt?: string; title?: string; blockId?: string; revisionNumber?: number }
+  ) => void;
   onSubmitTask?: (payload: TaskSubmitPayload) => void;
   onRunCode?: (payload: { language: RunnerLanguage; code: string }) => Promise<CodeRunResponse>;
   onRequestNudge: (contextText: string, thinkingDraft?: string) => void;
@@ -228,6 +235,10 @@ export function TutorMessageBody({
   disabled,
   researchMode,
   sourcesCount,
+  studySlug,
+  sessionId,
+  messageId,
+  nextUserMessage,
   runnerCapabilities,
   onAnswerQuiz,
   onSubmitCheckpoint,
@@ -239,6 +250,24 @@ export function TutorMessageBody({
   onAdjustRoadmap,
 }: TutorMessageBodyProps) {
   const segments = useMemo(() => parseTutorMarkdown(content), [content]);
+  const storageScope = `${studySlug || "study"}:${sessionId || "default"}:${messageId || "msg"}`;
+  const inferredQuizKey = useMemo(() => {
+    const raw = nextUserMessage?.content ?? "";
+    const match = raw.match(/\bmarquei\s+([A-Za-z0-9]+)\s*:/i);
+    return match ? match[1].toUpperCase() : null;
+  }, [nextUserMessage?.content]);
+  const inferredCheckpoint = useMemo(() => {
+    const raw = (nextUserMessage?.content ?? "").trim();
+    if (!raw) return null;
+    if (/^(?:Preciso de uma dica sobre:|Pular e explicar direto:|Acertei o quiz|Errei o quiz)/i.test(raw)) {
+      return null;
+    }
+    return {
+      answer: raw,
+      thinkingDraft: nextUserMessage?.thinking_draft || "",
+      submitted: true,
+    };
+  }, [nextUserMessage?.content, nextUserMessage?.thinking_draft]);
 
   if (segments.length === 0 && isStreaming) {
     return <span className="caret" aria-label="Gerando resposta" />;
@@ -258,8 +287,11 @@ export function TutorMessageBody({
         if (seg.type === "quiz") {
           return (
             <QuizCard
-              key={seg.id}
+              key={`${storageScope}:${seg.id}`}
               block={seg}
+              storageScope={storageScope}
+              initialConfirmedKey={inferredQuizKey}
+              initialThinkingDraft={nextUserMessage?.thinking_draft || ""}
               disabled={disabled || isStreaming}
               onAnswerQuiz={onAnswerQuiz}
               onRequestNudge={onRequestNudge}
@@ -270,8 +302,10 @@ export function TutorMessageBody({
         if (seg.type === "checkpoint") {
           return (
             <CheckpointCard
-              key={seg.id}
+              key={`${storageScope}:${seg.id}`}
               block={seg}
+              storageScope={storageScope}
+              initialSubmission={inferredCheckpoint}
               disabled={disabled || isStreaming}
               onSubmitAnswer={onSubmitCheckpoint}
               onRequestNudge={onRequestNudge}
@@ -295,8 +329,9 @@ export function TutorMessageBody({
         if (seg.type === "task") {
           return (
             <TaskChallengeCard
-              key={seg.id}
+              key={`${storageScope}:${seg.id}`}
               block={seg}
+              storageScope={storageScope}
               disabled={disabled || isStreaming}
               runnerCapabilities={runnerCapabilities}
               onSubmitTask={onSubmitTask}
@@ -308,6 +343,38 @@ export function TutorMessageBody({
         }
         if (seg.type === "eval") {
           return <EvalCard key={seg.id} block={seg} />;
+        }
+        if (seg.type === "preference") {
+          return (
+            <div
+              key={seg.id}
+              role="status"
+              style={{
+                marginTop: 10,
+                padding: "8px 12px",
+                borderRadius: 8,
+                border: "1px solid rgba(200, 242, 91, 0.35)",
+                background: "rgba(200, 242, 91, 0.08)",
+                fontSize: 12.5,
+                color: "var(--tx, #e9ecf0)",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <span style={{ color: "var(--ac, #c8f25b)", fontWeight: 700 }}>✓</span>
+              <span>
+                <strong style={{ color: "var(--ac, #c8f25b)" }}>
+                  {seg.action === "remove"
+                    ? "Preferência removida:"
+                    : seg.action === "clear"
+                    ? "Preferências limpas para os próximos subtópicos"
+                    : "Preferência salva para os próximos subtópicos:"}
+                </strong>{" "}
+                {seg.rule}
+              </span>
+            </div>
+          );
         }
         return <NudgeCard key={seg.id} block={seg} />;
       })}
