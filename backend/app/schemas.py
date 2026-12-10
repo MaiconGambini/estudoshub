@@ -4,15 +4,29 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-ProviderId = Literal["claude", "codex", "opencode", "antigravity"]
-EffortLevel = Literal["low", "medium", "high"]
+ProviderId = Literal[
+    "claude",
+    "codex",
+    "opencode",
+    "antigravity",
+    "anthropic_api",
+    "openai_api",
+    "gemini_api",
+    "openrouter_api",
+    "deepseek_api",
+]
+EffortLevel = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+ApiTransport = Literal["cli", "api"]
 DomainStatus = Literal["not_seen", "studying", "practicing", "mastered"]
 AiStage = Literal["probing", "explaining", "practicing"]
+ProgressionMode = Literal["linear_strict", "free"]
+StepRole = Literal["setup", "intro", "core", "bridge", "capstone"]
+SubitemLockState = Literal["locked", "available", "in_progress", "mastered"]
 ExplanationStyle = Literal["didactic", "dev", "first_principles", "socratic"]
 VoiceTone = Literal["partner", "objective", "demanding"]
 Pace = Literal["free", "checkpoints", "predict_teach_check"]
 QaFormat = Literal["multiple_choice", "feynman", "code", "mixed"]
-StudyKind = Literal["local_repo", "free_topic"]
+StudyKind = Literal["local_repo", "free_topic", "course"]
 StreamAction = Literal["chat", "nudge", "skip_explain", "start_session"]
 
 DomainProfileId = Literal[
@@ -20,7 +34,10 @@ DomainProfileId = Literal[
     "languages",
     "math_science",
     "business_law_finance",
+    "skill_performance",
     "general",
+    "platform_course",
+    "corporate_onboarding",
 ]
 ResearchMode = Literal["model_only", "web_research"]
 SourceKind = Literal["youtube", "url", "web_search", "local_file", "pdf"]
@@ -190,12 +207,17 @@ class RoadmapSubitem(BaseModel):
     id: str
     title: str
     status: DomainStatus = "not_seen"
+    lock_state: SubitemLockState = "available"
+    lock_reason: str = ""
+    session_id: str = ""
 
 
 class RoadmapItem(BaseModel):
     id: str
     title: str
     status: DomainStatus = "not_seen"
+    role: StepRole = "core"
+    module_profile: DomainProfileId | None = None
     files: list[str] = Field(default_factory=list)
     subitems: list[RoadmapSubitem] = Field(default_factory=list)
 
@@ -226,6 +248,7 @@ class StudySummary(BaseModel):
     active_item_id: str | None = None
     active_subitem_id: str | None = None
     roadmap_origin: str = "disk_scan"
+    progression_mode: ProgressionMode = "linear_strict"
     counts: RoadmapCounts = Field(default_factory=RoadmapCounts)
     due_reviews_count: int = 0
     attempts_count: int = 0
@@ -249,9 +272,12 @@ class StudyDetail(BaseModel):
     active_item_id: str | None = None
     active_subitem_id: str | None = None
     roadmap_origin: str = "disk_scan"
+    progression_mode: ProgressionMode = "linear_strict"
+    unlocked_subitem_ids: list[str] = Field(default_factory=list)
     preferred_provider: ProviderId | None = None
     preferred_model: str | None = None
     preferred_effort: EffortLevel = "medium"
+    tutor_preferences: list[str] = Field(default_factory=list)
     roadmap_items: list[RoadmapItem] = Field(default_factory=list)
     roadmap_md: str = ""
     memory_md: str = ""
@@ -264,7 +290,7 @@ class StudyCreateRequest(BaseModel):
     kind: StudyKind = "local_repo"
     source_path: str = ""
     topic_description: str = ""
-    domain_profile: DomainProfileId = "general"
+    domain_profile: DomainProfileId | Literal["", "auto"] | None = "general"
     research_mode: ResearchMode = "model_only"
     initial_source_urls: list[str] = Field(default_factory=list)
     generate_roadmap_with_ai: bool = False
@@ -282,6 +308,15 @@ class RoadmapItemPatchRequest(BaseModel):
 class RoadmapSubitemPatchRequest(BaseModel):
     status: DomainStatus | None = None
     active: bool | None = None
+
+
+class ProgressionModePatchRequest(BaseModel):
+    progression_mode: ProgressionMode
+
+
+class SubitemPlacementRequest(BaseModel):
+    evidence_summary: str = ""
+    score_note: str = ""
 
 
 class SubguideCreateRequest(BaseModel):
@@ -356,6 +391,17 @@ class SessionRecord(BaseModel):
     ai_stage: AiStage = "probing"
     messages: list[ChatMessage] = Field(default_factory=list)
     side_messages: list[SideMessage] = Field(default_factory=list)
+    item_id: str | None = None
+    subitem_id: str | None = None
+    carryover_summary: str = ""
+
+
+class SubitemSessionResponse(BaseModel):
+    session: SessionRecord
+    item_id: str
+    subitem_id: str
+    carryover_summary: str = ""
+    lock_state: SubitemLockState = "available"
 
 
 class StreamChatRequest(BaseModel):
@@ -386,6 +432,7 @@ class ModelOptionOut(BaseModel):
     provider: ProviderId
     default_effort: EffortLevel = "medium"
     supports_effort: bool = True
+    effort_levels: list[EffortLevel] = Field(default_factory=list)
 
 
 class ProviderStatusOut(BaseModel):
@@ -395,10 +442,37 @@ class ProviderStatusOut(BaseModel):
     executable: str | None = None
     reason: str | None = None
     models: list[ModelOptionOut] = Field(default_factory=list)
+    transport: ApiTransport = "cli"
+    billing_note: str = ""
+    configured: bool = False
+    # Masked hint only; the raw key is never serialized to a client.
+    key_hint: str | None = None
 
 
 class ProvidersResponse(BaseModel):
     providers: list[ProviderStatusOut]
+    api_providers: list[ProviderStatusOut] = Field(default_factory=list)
+
+
+class ApiKeyPutRequest(BaseModel):
+    api_key: str = Field(..., min_length=8, max_length=512)
+
+
+class ApiKeyStatusResponse(BaseModel):
+    provider: ProviderId
+    configured: bool
+    key_hint: str | None = None
+
+
+class ProviderTestRequest(BaseModel):
+    api_key: str | None = None
+
+
+class ProviderTestResponse(BaseModel):
+    ok: bool
+    provider: ProviderId
+    latency_ms: int = 0
+    message: str = ""
 
 
 class ObsidianSyncResponse(BaseModel):
@@ -445,6 +519,13 @@ class AttemptRecord(BaseModel):
     rubric_results: list[RubricCriterionResult] = Field(default_factory=list)
     runner_passed: bool | None = None
     confidence: int | None = None
+    question_title: str = ""
+    question_text: str = ""
+    question_language: str = ""
+    quiz_options: list[str] = Field(default_factory=list)
+    correct_answer: str = ""
+    quiz_explanation: str = ""
+    tutor_feedback: str = ""
     created_at: str
 
 
@@ -462,6 +543,13 @@ class AttemptCreateRequest(BaseModel):
     rubric_results: list[RubricCriterionResult] = Field(default_factory=list)
     runner_passed: bool | None = None
     confidence: int | None = None
+    question_title: str = ""
+    question_text: str = ""
+    question_language: str = ""
+    quiz_options: list[str] = Field(default_factory=list)
+    correct_answer: str = ""
+    quiz_explanation: str = ""
+    tutor_feedback: str = ""
 
 
 class ReviewItem(BaseModel):
@@ -556,3 +644,90 @@ class CodeRunResponse(BaseModel):
     duration_ms: int = 0
     test_results: list[CodeTestResult] = Field(default_factory=list)
     error: str | None = None
+
+
+# ── V4: Course Builder (crawler → chunks → BM25 → grounded course) ──────────
+
+SourceCategory = Literal["product", "culture", "glossary", "faq", "other"]
+
+
+class CourseDiscoverRequest(BaseModel):
+    root_url: str = Field(..., min_length=4, max_length=2048)
+    max_urls: int = Field(default=30, ge=1, le=100)
+
+
+class CoursePageHint(BaseModel):
+    url: str
+    title_hint: str = ""
+    category_hint: Literal["product", "culture"] = "product"
+
+
+class CourseDiscoverResponse(BaseModel):
+    root_url: str
+    pages: list[CoursePageHint] = Field(default_factory=list)
+    diagnostics: dict[str, Any] = Field(default_factory=dict)
+
+
+class CourseSkippedSource(BaseModel):
+    url: str = ""
+    filename: str = ""
+    reason: str = ""
+
+
+class CourseOutlineSubtopic(BaseModel):
+    title: str
+    chunk_id: str = ""
+    quote: str = ""
+
+
+class CourseOutlineModule(BaseModel):
+    id: str
+    title: str
+    objective: str = ""
+    category: Literal["product", "culture"] = "product"
+    profile: DomainProfileId = "platform_course"
+    subtopics: list[CourseOutlineSubtopic] = Field(default_factory=list)
+
+
+class CourseDocumentPayload(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=260)
+    content: str = Field(default="", max_length=500_000)
+    content_base64: str | None = Field(default=None, max_length=4_000_000)
+
+
+class CourseBuildRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    audience: str = Field(default="", max_length=300)
+    product_urls: list[str] = Field(default_factory=list, max_length=100)
+    culture_urls: list[str] = Field(default_factory=list, max_length=100)
+    product_docs: list[CourseDocumentPayload] = Field(default_factory=list, max_length=100)
+    culture_docs: list[CourseDocumentPayload] = Field(default_factory=list, max_length=100)
+    outline_override: list[CourseOutlineModule] | None = None
+    use_ai_outline: bool = False
+    provider: ProviderId | None = None
+    model: str | None = None
+
+
+class CourseOutlinePreviewResponse(BaseModel):
+    title: str
+    modules: list[CourseOutlineModule] = Field(default_factory=list)
+    skipped: list[CourseSkippedSource] = Field(default_factory=list)
+    chunks_count: int = 0
+    mode: str = "deterministic_grounded"
+
+
+class CourseBuildResponse(BaseModel):
+    study: StudyDetail
+    evidence_report: dict[str, Any] = Field(default_factory=dict)
+    chunks_count: int = 0
+    skipped: list[CourseSkippedSource] = Field(default_factory=list)
+
+
+class CourseImportRequest(BaseModel):
+    filename: str = Field(default="course.estudoshub.zip", max_length=260)
+    data_base64: str = Field(..., min_length=4, max_length=40_000_000)
+
+
+class CourseImportResponse(BaseModel):
+    study: StudyDetail
+    imported_files: int = 0
