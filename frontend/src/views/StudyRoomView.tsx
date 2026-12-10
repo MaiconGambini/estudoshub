@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ApiError,
   createAttempt,
   createStepSubguide,
   getConfig,
   getDomains,
+  getExportCourseUrl,
   getProviders,
   getReviewQueue,
   getRunnerCapabilities,
   getSession,
   getStudy,
+  getSubitemSession,
   observeMemory,
+  passSubitemPlacement,
+  patchProgressionMode,
   patchRoadmapSubitem,
   previewPrompt,
   readSourceFile,
@@ -27,10 +32,12 @@ import {
 import type {
   AiStage,
   ChatMessage,
+  CompletedSubitemInfo,
   DomainProfile,
   EffortLevel,
   ExplanationStyle,
   ImageAttachment,
+  ProgressionMode,
   PromptPreviewResponse,
   ProviderId,
   ProviderStatus,
@@ -38,7 +45,6 @@ import type {
   ReviewItem,
   ReviewQueueResponse,
   RoadmapItem,
-  RoadmapStatus,
   RoadmapSubitem,
   RunnerCapability,
   SideMessage,
@@ -46,9 +52,12 @@ import type {
   StudyDetail,
   StudyPace,
   TutorConfig,
+  UnlockedSubitemInfo,
   VoiceTone,
 } from "../types/contracts";
 import { EstudosHubLogo } from "../components/EstudosHubLogo";
+import { AiConnectionsPanel } from "../components/AiConnectionsPanel";
+import { CliSetupAlert } from "../components/CliSetupAlert";
 import { ModelSelector } from "../components/ModelSelector";
 import { TutorMessageBody } from "../components/TutorMessageBody";
 import { IdeCodeEditor } from "../components/IdeCodeEditor";
@@ -58,6 +67,9 @@ import { KnowledgeGraphPanel } from "../components/KnowledgeGraphPanel";
 import { SourcesPanel } from "../components/SourcesPanel";
 import { ReviewQueuePanel } from "../components/ReviewQueuePanel";
 import { SessionSummaryModal } from "../components/SessionSummaryModal";
+import { RoadmapSidebar } from "../components/RoadmapSidebar";
+import { UnlockBannerCard } from "../components/UnlockBannerCard";
+import type { QuizAnswerPayload } from "../components/QuizCard";
 import type { TaskSubmitPayload } from "../components/TaskChallengeCard";
 
 interface StudyRoomViewProps {
@@ -66,20 +78,6 @@ interface StudyRoomViewProps {
   onToast: (msg: string) => void;
 }
 
-const STATUS_ORDER: RoadmapStatus[] = [
-  "not_seen",
-  "studying",
-  "practicing",
-  "mastered",
-];
-
-const STATUS_LABEL: Record<RoadmapStatus, string> = {
-  not_seen: "não visto",
-  studying: "estudando",
-  practicing: "praticando",
-  mastered: "dominado",
-};
-
 const STAGE_LABEL: Record<AiStage, string> = {
   probing: "Sondando",
   explaining: "Explicando",
@@ -87,26 +85,17 @@ const STAGE_LABEL: Record<AiStage, string> = {
 };
 
 const EFFORT_LABEL: Record<EffortLevel, string> = {
+  none: "Off",
+  minimal: "Mín",
   low: "Baixo",
   medium: "Médio",
   high: "Alto",
+  xhigh: "X-Alto",
+  max: "Máx",
+  ultra: "Ultra",
 };
 
-// Precision Dark (EstudosHub): cor por estado de domínio e por estágio do tutor.
-const STATUS_COLOR: Record<RoadmapStatus, string> = {
-  not_seen: "var(--dim, #7a8390)",
-  studying: "var(--p, #78afff)",
-  practicing: "var(--c, #f4be57)",
-  mastered: "var(--ac, #c8f25b)",
-};
-
-const STATUS_TINT: Record<RoadmapStatus, string> = {
-  not_seen: "transparent",
-  studying: "rgba(120, 175, 255, 0.28)",
-  practicing: "rgba(244, 190, 87, 0.28)",
-  mastered: "rgba(200, 242, 91, 0.28)",
-};
-
+// Precision Dark (EstudosHub): cor por estágio do tutor.
 const STAGE_COLOR: Record<AiStage, string> = {
   probing: "var(--p, #78afff)",
   explaining: "var(--ac, #c8f25b)",
@@ -115,28 +104,32 @@ const STAGE_COLOR: Record<AiStage, string> = {
 
 const MONO_FONT = "var(--mono, var(--f-mono, 'JetBrains Mono', ui-monospace, monospace))";
 
-function statusPillStyle(status: RoadmapStatus): React.CSSProperties | undefined {
-  if (status === "not_seen") return undefined;
-  return {
-    ["--c" as string]: STATUS_COLOR[status],
-    color: STATUS_COLOR[status],
-    borderColor: STATUS_TINT[status],
-    background: STATUS_TINT[status].replace("0.28", "0.07"),
-    fontVariantNumeric: "tabular-nums",
-  } as React.CSSProperties;
-}
-
 const COL_STORAGE_KEY = "extudos.cols";
-const DEF_COLS = { l: 240, r: 280 };
-const MIN_COL = 200;
-const MAX_COL = 480;
+const DEF_COLS = { l: 300, r: 280 };
+const MIN_COL = 280;
+const MAX_COL = 460;
 const CENTER_MIN = 560;
 const SPLIT_W = 6;
 
 function clampStoredWidth(val: unknown, fallback: number, min: number): number {
   if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
-  return Math.round(Math.max(min, Math.min(360, val)));
+  return Math.round(Math.max(min, Math.min(MAX_COL, val)));
 }
+
+type EnrichedQuizPayload = QuizAnswerPayload & {
+  taskId?: string;
+  quizOptions?: string[];
+  correctAnswer?: string;
+  quizExplanation?: string;
+};
+
+type CheckpointSubmitMeta = {
+  prompt?: string;
+  title?: string;
+  blockId?: string;
+  revisionNumber?: number;
+  criteria?: string[];
+};
 
 export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps) {
   const [study, setStudy] = useState<StudyDetail | null>(null);
@@ -147,6 +140,8 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
   const [aiStage, setAiStage] = useState<AiStage>("probing");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [cliError, setCliError] = useState<string | null>(null);
+  const [recheckingProviders, setRecheckingProviders] = useState(false);
 
   // Modelo ativo no composer
   const [activeProvider, setActiveProvider] = useState<ProviderId>("claude");
@@ -165,6 +160,17 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
   const [sourcesCount, setSourcesCount] = useState(0);
   const [centerView, setCenterView] = useState<"chat" | "notebook" | "graph">("chat");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [activeSessionId, setActiveSessionId] = useState<string>("default");
+  const [carryoverSummary, setCarryoverSummary] = useState<string | null>(null);
+  const [reviewTarget, setReviewTarget] = useState<{
+    itemId: string;
+    subitemId: string;
+    subitemTitle: string;
+  } | null>(null);
+  const [unlockBanner, setUnlockBanner] = useState<{
+    completed: CompletedSubitemInfo;
+    unlocked: UnlockedSubitemInfo | null;
+  } | null>(null);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const [generatingSubguideFor, setGeneratingSubguideFor] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -226,9 +232,10 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
   const [savingNotes, setSavingNotes] = useState(false);
   const [syncingObsidian, setSyncingObsidian] = useState(false);
 
-  // Gaveta Perfil & Modal Prompt
+  // Gaveta Perfil & Modal Prompt & Conexões IA
   const [profileOpen, setProfileOpen] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [promptPreview, setPromptPreview] = useState<PromptPreviewResponse | null>(null);
   const [loadingPrompt, setLoadingPrompt] = useState(false);
 
@@ -258,7 +265,21 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
       setReviewQueue(reviewsData);
       setMessages(sessionData.messages);
       setSideMessages(sessionData.side_messages);
+      setActiveSessionId(sessionData.id || "default");
+      setCarryoverSummary(sessionData.carryover_summary || null);
       setAiStage(sessionData.ai_stage || studyData.ai_stage);
+      if (studyData.active_subitem_id) {
+        try {
+          const subRes = await getSubitemSession(slug, studyData.active_subitem_id);
+          setActiveSessionId(subRes.session.id);
+          setMessages(subRes.session.messages);
+          setSideMessages(subRes.session.side_messages);
+          setCarryoverSummary(subRes.carryover_summary || null);
+          setAiStage(subRes.session.ai_stage || studyData.ai_stage);
+        } catch {
+          // fallback para sessão default se a sessão isolada falhar
+        }
+      }
       setProviders(providersData.providers);
       setConfig(cfgData);
       const chosenProvider = studyData.preferred_provider ?? cfgData.primary_provider;
@@ -293,6 +314,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
       if (e.key === "Escape") {
         setProfileOpen(false);
         setPromptOpen(false);
+        setConnectionsOpen(false);
         setSummaryOpen(false);
         setFileModal(null);
       }
@@ -354,11 +376,20 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
   }, [study]);
 
   const activeSnippets = useMemo(() => {
-    const domId = study?.domain_profile ?? "general";
+    const domId = activeItem?.module_profile ?? study?.domain_profile ?? "general";
     const dom = domains.find((d) => d.id === domId);
     if (dom && dom.snippets.length > 0) return dom.snippets;
     return config?.snippets ?? [];
-  }, [study?.domain_profile, domains, config?.snippets]);
+  }, [activeItem?.module_profile, study?.domain_profile, domains, config?.snippets]);
+
+  const activeSubitem = useMemo(() => {
+    if (!study?.active_subitem_id) return undefined;
+    for (const item of study.roadmap_items) {
+      const found = item.subitems?.find((s) => s.id === study.active_subitem_id);
+      if (found) return found;
+    }
+    return undefined;
+  }, [study]);
 
   const scrollToBottom = () => {
     requestAnimationFrame(() => {
@@ -374,7 +405,9 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
     extraSnippets?: string[],
     overrideActiveItemId?: string | null,
     thinkingDraftOverride?: string,
-    overrideAttachments?: ImageAttachment[]
+    overrideAttachments?: ImageAttachment[],
+    overrideSessionId?: string,
+    overrideSubitemId?: string | null
   ) => {
     if (!study || isStreaming) return;
     const trimmed = text.trim();
@@ -384,6 +417,9 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
     const usedSnippets = extraSnippets ?? selectedSnippets;
     const resolvedItemId =
       overrideActiveItemId !== undefined ? overrideActiveItemId : activeItem?.id ?? null;
+    const resolvedSessionId = overrideSessionId ?? activeSessionId;
+    const resolvedSubitemId =
+      overrideSubitemId !== undefined ? overrideSubitemId : study.active_subitem_id ?? null;
     const isAutoStart = action === "start_session" && !trimmed;
     const thinkingValue = thinkingDraftOverride?.trim() || undefined;
     const userMsg: ChatMessage | null = isAutoStart
@@ -414,6 +450,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
       setInputMsg("");
       setPendingAttachments([]);
     }
+    setCliError(null);
     setIsStreaming(true);
     setStreamingText("");
     scrollToBottom();
@@ -444,7 +481,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
     try {
       await streamChat(
         study.slug,
-        "default",
+        resolvedSessionId,
         {
           message: userMsg?.content ?? "",
           thinking_draft: userMsg?.thinking_draft ?? "",
@@ -454,7 +491,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
           model: activeModel,
           effort: activeEffort,
           active_item_id: resolvedItemId,
-          active_subitem_id: study.active_subitem_id ?? null,
+          active_subitem_id: resolvedSubitemId,
           active_file: activeFile,
           action,
         },
@@ -491,9 +528,17 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
               .then(setReviewQueue)
               .catch(() => {});
             setRefreshKey((k) => k + 1);
+            if (payload.completed_subitem) {
+              setUnlockBanner({
+                completed: payload.completed_subitem,
+                unlocked: payload.unlocked_subitem ?? null,
+              });
+              scrollToBottom();
+            }
           },
           onError: (errMsg) => {
             commitPartialMain("local-err");
+            setCliError(errMsg);
             onToast(errMsg);
           },
         },
@@ -505,12 +550,33 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
         onToast("Geração interrompida");
       } else {
         commitPartialMain("local-err");
-        onToast(err instanceof Error ? err.message : "Erro ao enviar mensagem");
+        const msg = err instanceof Error ? err.message : "Erro ao enviar mensagem";
+        setCliError(msg);
+        onToast(msg);
       }
     } finally {
       setIsStreaming(false);
       setStreamingText("");
       chatAbortRef.current = null;
+    }
+  };
+
+  const handleRecheckProviders = async () => {
+    setRecheckingProviders(true);
+    try {
+      const res = await getProviders();
+      setProviders(res.providers);
+      const count = res.providers.filter((p) => p.available).length;
+      if (count > 0) setCliError(null);
+      onToast(
+        count > 0
+          ? `${count} CLI(s) detectada(s) no PATH`
+          : "Nenhuma CLI detectada no PATH ainda"
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao verificar CLIs");
+    } finally {
+      setRecheckingProviders(false);
     }
   };
 
@@ -643,6 +709,9 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
       subitem_id: study.active_subitem_id ?? null,
       task_id: payload.taskId,
       task_kind: payload.taskKind,
+      question_title: payload.title ?? "",
+      question_text: payload.prompt,
+      question_language: payload.language ?? "",
       prompt_summary: payload.prompt.slice(0, 240),
       response_text: payload.responseText,
       thinking_draft: payload.thinkingDraft ?? "",
@@ -750,7 +819,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
     try {
       await streamSideChat(
         study.slug,
-        "default",
+        activeSessionId,
         {
           message: trimmed,
           provider: sideProv,
@@ -802,22 +871,6 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
     }
   };
 
-  const handleCycleStatus = async (item: RoadmapItem) => {
-    if (!study) return;
-    const nextStatus =
-      STATUS_ORDER[(STATUS_ORDER.indexOf(item.status) + 1) % STATUS_ORDER.length];
-    try {
-      const updated = await updateRoadmapItem(study.slug, item.id, {
-        status: nextStatus,
-      });
-      setStudy(updated);
-      setRefreshKey((k) => k + 1);
-      onToast(`${item.title} → ${STATUS_LABEL[nextStatus]}`);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : "Erro ao atualizar status");
-    }
-  };
-
   const handleSelectItem = async (item: RoadmapItem) => {
     if (!study) return;
     setExpandedSteps((prev) => ({ ...prev, [item.id]: true }));
@@ -825,40 +878,161 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
       const updated = await updateRoadmapItem(study.slug, item.id, { active: true });
       setStudy(updated);
       setActiveFile(item.files[0] ?? null);
+
+      const updatedItem = updated.roadmap_items.find((r) => r.id === item.id) ?? item;
+      const subitems = updatedItem.subitems ?? [];
+      const isUnlocked = (s: RoadmapSubitem) => s.lock_state !== "locked";
+      const firstNonMasteredUnlocked = subitems.find(
+        (s) => isUnlocked(s) && s.status !== "mastered"
+      );
+      const activeSub = subitems.find(
+        (s) => s.id === updated.active_subitem_id && isUnlocked(s)
+      );
+      const targetSub =
+        firstNonMasteredUnlocked ?? activeSub ?? subitems.find(isUnlocked);
+
+      if (targetSub) {
+        try {
+          const subRes = await getSubitemSession(study.slug, targetSub.id);
+          setActiveSessionId(subRes.session.id);
+          setMessages(subRes.session.messages);
+          setSideMessages(subRes.session.side_messages);
+          setCarryoverSummary(subRes.carryover_summary || null);
+          setAiStage(subRes.session.ai_stage || updated.ai_stage);
+          setStudy((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  active_subitem_id: subRes.subitem_id || targetSub.id,
+                }
+              : prev
+          );
+        } catch {
+          // fallback para sessão default se a sessão do subtópico falhar
+        }
+      } else if (activeSessionId !== "default") {
+        try {
+          const defaultSession = await getSession(study.slug, "default");
+          setActiveSessionId(defaultSession.id || "default");
+          setMessages(defaultSession.messages);
+          setSideMessages(defaultSession.side_messages);
+          setCarryoverSummary(defaultSession.carryover_summary || null);
+          setAiStage(defaultSession.ai_stage || updated.ai_stage);
+        } catch {
+          // ignore
+        }
+      }
+
       setRefreshKey((k) => k + 1);
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Erro ao selecionar tópico");
     }
   };
 
-  const handleSelectSubitem = async (itemId: string, subitemId: string) => {
+  const handleSelectSubitem = async (
+    itemId: string,
+    subitemId: string,
+    autoStartIfEmpty = false
+  ) => {
     if (!study) return;
     setExpandedSteps((prev) => ({ ...prev, [itemId]: true }));
     try {
-      const updated = await patchRoadmapSubitem(study.slug, itemId, subitemId, {
-        active: true,
-      });
-      setStudy(updated);
+      const res = await getSubitemSession(study.slug, subitemId);
+      const nextItemId = res.item_id || itemId;
+      const nextSubitemId = res.subitem_id || subitemId;
+      setActiveSessionId(res.session.id);
+      setMessages(res.session.messages);
+      setSideMessages(res.session.side_messages);
+      setAiStage(res.session.ai_stage || study.ai_stage);
+      setCarryoverSummary(res.carryover_summary || null);
+      setReviewTarget(null);
+      setUnlockBanner(null);
+      setCenterView("chat");
+      setStudy((prev) =>
+        prev
+          ? {
+              ...prev,
+              active_item_id: nextItemId,
+              active_subitem_id: nextSubitemId,
+            }
+          : prev
+      );
       setRefreshKey((k) => k + 1);
+      void refreshStudyManifest(study.slug);
+      if (autoStartIfEmpty && res.session.messages.length === 0) {
+        void sendMainTurn(
+          "",
+          "start_session",
+          [],
+          nextItemId,
+          undefined,
+          undefined,
+          res.session.id,
+          nextSubitemId
+        );
+      }
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "Erro ao focar subtópico");
+      if (err instanceof ApiError && err.status === 409) {
+        onToast(err.message || "Conclua o subtópico anterior para desbloquear.");
+      } else {
+        onToast(err instanceof Error ? err.message : "Erro ao focar subtópico");
+      }
     }
   };
 
-  const handleCycleSubitemStatus = async (itemId: string, subitem: RoadmapSubitem) => {
+  const handleOpenReview = (item: RoadmapItem, sub: RoadmapSubitem) => {
+    setReviewTarget({
+      itemId: item.id,
+      subitemId: sub.id,
+      subitemTitle: sub.title,
+    });
+    setCenterView("notebook");
+  };
+
+  const handleToggleProgressionMode = async (mode: ProgressionMode) => {
     if (!study) return;
-    const nextStatus =
-      STATUS_ORDER[(STATUS_ORDER.indexOf(subitem.status) + 1) % STATUS_ORDER.length];
     try {
-      const updated = await patchRoadmapSubitem(study.slug, itemId, subitem.id, {
-        status: nextStatus,
-      });
+      const updated = await patchProgressionMode(study.slug, mode);
       setStudy(updated);
       setRefreshKey((k) => k + 1);
-      onToast(`${subitem.title} → ${STATUS_LABEL[nextStatus]}`);
+      onToast(
+        mode === "free"
+          ? "Modo livre ativado: todos os subtópicos liberados"
+          : "Trava progressiva ativada"
+      );
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "Erro ao atualizar subtópico");
+      onToast(err instanceof Error ? err.message : "Erro ao alterar modo de progressão");
     }
+  };
+
+  const handlePlacementPass = async (_item: RoadmapItem, sub: RoadmapSubitem) => {
+    if (!study) return;
+    try {
+      const res = await passSubitemPlacement(study.slug, sub.id, {
+        evidence_summary: "Marcado como já dominado pelo aluno",
+        score_note: "Placement pass",
+      });
+      setStudy(res.study);
+      if (res.completed_subitem) {
+        setUnlockBanner({
+          completed: res.completed_subitem,
+          unlocked: res.unlocked_subitem ?? null,
+        });
+      }
+      setRefreshKey((k) => k + 1);
+      onToast(`${sub.title} marcado como dominado`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Erro ao concluir subtópico");
+    }
+  };
+
+  const handlePlacementQuiz = (item: RoadmapItem, sub: RoadmapSubitem) => {
+    if (!study) return;
+    setCenterView("chat");
+    void sendMainTurn(
+      `Quero fazer uma checagem rápida de 1 pergunta para validar se já domino "${sub.title}" (${item.title}). Me faça 1 pergunta objetiva ou prática curta.`,
+      "chat"
+    );
   };
 
   const handleCreateSubguide = async (itemId: string) => {
@@ -1232,6 +1406,13 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
           <button
             className="btn"
             type="button"
+            onClick={() => setConnectionsOpen(true)}
+          >
+            IA / Conexões
+          </button>
+          <button
+            className="btn"
+            type="button"
             disabled={syncingObsidian || !obsidianConfigured}
             title={
               obsidianConfigured
@@ -1295,327 +1476,48 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
         }
       >
         {/* ESQUERDA: Roadmap & Arquivos */}
-        <aside className="col col-left" aria-label="Roadmap e fontes">
-          <div className="col-head">
-            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-              <span className="eyebrow">Roadmap & Fontes</span>
-              {!leftCollapsed && (
-                <span
-                  className="hint mono"
-                  style={{ fontSize: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
-                >
-                  {!study.roadmap_origin || study.roadmap_origin === "disk_scan"
-                    ? "Pastas do repo · sem IA"
-                    : study.roadmap_origin === "awaiting_plan"
-                    ? "Aguardando aprovação no chat"
-                    : study.roadmap_origin === "approved"
-                    ? "Roadmap aprovado"
-                    : study.roadmap_origin === "template"
-                    ? "Esqueleto · sem IA"
-                    : study.roadmap_origin.startsWith("ai:")
-                    ? `Via ${study.roadmap_origin.slice(3)}`
-                    : study.roadmap_origin}
-                </span>
-              )}
-            </div>
-            <div style={{ display: "flex", gap: 4 }}>
-              {!leftCollapsed && (
-                <button
-                  className="btn btn-ghost"
-                  type="button"
-                  style={{ minHeight: 28, padding: "0 8px", fontSize: 11 }}
-                  onClick={() => {
-                    setRoadmapDraft(study.roadmap_md);
-                    setEditingRoadmap((v) => !v);
-                  }}
-                >
-                  {editingRoadmap ? "Lista" : "Editar .md"}
-                </button>
-              )}
-              <button
-                className="btn btn-ghost btn-icon flip"
-                type="button"
-                aria-label={leftCollapsed ? "Expandir roadmap" : "Recolher roadmap"}
-                aria-expanded={!leftCollapsed}
-                onClick={() => setLeftCollapsed((v) => !v)}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  aria-hidden="true"
-                >
-                  <path d="m15 6-6 6 6 6" />
-                </svg>
-              </button>
-            </div>
-          </div>
-
-          <span className="rail-hint">Roadmap</span>
-
-          <div className="col-body">
-            {editingRoadmap ? (
-              <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-                <textarea
-                  className="textarea mono"
-                  rows={16}
-                  style={{ fontSize: 12 }}
-                  value={roadmapDraft}
-                  onChange={(e) => setRoadmapDraft(e.target.value)}
-                />
-                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                  <button
-                    className="btn btn-ghost"
-                    type="button"
-                    onClick={() => setEditingRoadmap(false)}
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    className="btn btn-primary"
-                    type="button"
-                    onClick={() => void handleSaveRoadmap()}
-                  >
-                    Salvar roadmap.md
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
-                {study.roadmap_items.length === 0 ? (
-                  <div style={{ padding: "16px 8px", display: "flex", flexDirection: "column", gap: 10 }}>
-                    <p className="hint" style={{ margin: 0, fontSize: 12, lineHeight: 1.55 }}>
-                      Nenhum passo fixado ainda. A IA vai te sondar no chat e propor o guia para você
-                      aprovar ou ajustar.
-                    </p>
-                    {!isStreaming && (
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ fontSize: 12, minHeight: 32 }}
-                        onClick={() => void sendMainTurn("", "start_session", [])}
-                      >
-                        Pedir proposta de guia agora
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <div>
-                    {study.roadmap_items.map((item, idx) => {
-                      const isActive = item.id === activeItem?.id;
-                      const isExpanded = expandedSteps[item.id] ?? isActive;
-                      const subitems = item.subitems ?? [];
-                      const masteredCount = subitems.filter((s) => s.status === "mastered").length;
-                      return (
-                        <div
-                          key={item.id}
-                          className={`phase ${isActive ? "open" : ""}`}
-                          style={
-                            isActive
-                              ? { boxShadow: "inset 2px 0 0 var(--ac, #c8f25b)" }
-                              : undefined
-                          }
-                        >
-                          <div
-                            className="ph-row-v2"
-                            style={
-                              subitems.length > 0
-                                ? { gridTemplateColumns: "16px 22px minmax(0, 1fr) auto auto auto" }
-                                : undefined
-                            }
-                          >
-                            <button
-                              type="button"
-                              className="ph-chev"
-                              aria-label={isExpanded ? "Recolher subtópicos" : "Expandir subtópicos"}
-                              aria-expanded={isExpanded}
-                              onClick={() =>
-                                setExpandedSteps((prev) => ({
-                                  ...prev,
-                                  [item.id]: !isExpanded,
-                                }))
-                              }
-                            >
-                              {isExpanded ? "▾" : "▸"}
-                            </button>
-                            <span
-                              className="n"
-                              style={{
-                                fontVariantNumeric: "tabular-nums",
-                                color: isActive ? "var(--ac, #c8f25b)" : undefined,
-                              }}
-                            >
-                              {String(idx + 1).padStart(2, "0")}
-                            </span>
-                            <button
-                              type="button"
-                              className="ph-name"
-                              onClick={() => void handleSelectItem(item)}
-                            >
-                              {item.title}
-                            </button>
-                            {subitems.length > 0 && (
-                              <span
-                                className="mono"
-                                title={`${masteredCount} de ${subitems.length} subtópicos dominados`}
-                                style={{
-                                  fontSize: 11,
-                                  color: "var(--mu, #8d96a3)",
-                                  fontVariantNumeric: "tabular-nums",
-                                }}
-                              >
-                                {masteredCount}/{subitems.length}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              className="nb-icon-btn"
-                              title={`Abrir Caderno do Passo ${String(idx + 1).padStart(2, "0")}`}
-                              aria-label={`Abrir Caderno de ${item.title}`}
-                              onClick={() => {
-                                void handleSelectItem(item);
-                                setCenterView("notebook");
-                              }}
-                            >
-                              <svg
-                                width="13"
-                                height="13"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                aria-hidden="true"
-                              >
-                                <path d="M4 19V5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2Z" />
-                                <path d="M8 7h6M8 11h6" />
-                              </svg>
-                            </button>
-                            <button
-                              type="button"
-                              className="pill"
-                              data-s={item.status}
-                              style={statusPillStyle(item.status)}
-                              title="Clique para alterar o status"
-                              onClick={() => void handleCycleStatus(item)}
-                            >
-                              {STATUS_LABEL[item.status]}
-                            </button>
-                          </div>
-
-                          {isExpanded && (
-                            <div className="subitems-tree">
-                              {subitems.length > 0 ? (
-                                subitems.map((sub, subIdx) => {
-                                  const isSubActive = sub.id === study.active_subitem_id;
-                                  return (
-                                    <div
-                                      key={sub.id}
-                                      className={`subitem-row ${isSubActive ? "active" : ""}`}
-                                      style={
-                                        isSubActive
-                                          ? {
-                                              borderColor: "var(--ac, #c8f25b)",
-                                              background: "var(--s2, #1a1f27)",
-                                            }
-                                          : undefined
-                                      }
-                                    >
-                                      <button
-                                        type="button"
-                                        className="subitem-dot"
-                                        data-s={sub.status}
-                                        style={
-                                          sub.status === "not_seen"
-                                            ? undefined
-                                            : {
-                                                borderColor: STATUS_COLOR[sub.status],
-                                                background: STATUS_COLOR[sub.status],
-                                              }
-                                        }
-                                        title={`Status: ${STATUS_LABEL[sub.status]} (clique para alterar)`}
-                                        aria-label={`Alterar status de ${sub.title}`}
-                                        onClick={() => void handleCycleSubitemStatus(item.id, sub)}
-                                      />
-                                      <span
-                                        className="mono"
-                                        aria-hidden="true"
-                                        style={{
-                                          fontSize: 10.5,
-                                          color: isSubActive
-                                            ? "var(--ac, #c8f25b)"
-                                            : "var(--dim, #7a8390)",
-                                          fontVariantNumeric: "tabular-nums",
-                                          flex: "none",
-                                        }}
-                                      >
-                                        {idx + 1}.{subIdx + 1}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        className="subitem-title"
-                                        title={sub.title}
-                                        onClick={() => void handleSelectSubitem(item.id, sub.id)}
-                                      >
-                                        {sub.title}
-                                      </button>
-                                    </div>
-                                  );
-                                })
-                              ) : isActive ? (
-                                <button
-                                  type="button"
-                                  className="subguide-create-btn"
-                                  disabled={generatingSubguideFor === item.id}
-                                  onClick={() => void handleCreateSubguide(item.id)}
-                                >
-                                  {generatingSubguideFor === item.id
-                                    ? "Gerando guia…"
-                                    : "+ Criar guia de subtópicos"}
-                                </button>
-                              ) : null}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {activeItem && activeItem.files.length > 0 && (
-                  <div className="files">
-                    <div className="eyebrow">Arquivos da fase · read-only</div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                      {activeItem.files.map((fp) => (
-                        <button
-                          key={fp}
-                          type="button"
-                          className={`file ${activeFile === fp ? "in-ctx" : ""}`}
-                          onClick={() => void handleOpenSourceFile(fp)}
-                        >
-                          <svg
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            aria-hidden="true"
-                          >
-                            <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
-                            <path d="M14 3v6h6" />
-                          </svg>
-                          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                            {fp}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </aside>
+        <RoadmapSidebar
+          study={study}
+          activeItem={activeItem}
+          activeFile={activeFile}
+          collapsed={leftCollapsed}
+          editingRoadmap={editingRoadmap}
+          roadmapDraft={roadmapDraft}
+          expandedSteps={expandedSteps}
+          generatingSubguideFor={generatingSubguideFor}
+          isStreaming={isStreaming}
+          onToggleCollapse={() => setLeftCollapsed((v) => !v)}
+          onToggleEditRoadmap={() => {
+            setRoadmapDraft(study.roadmap_md);
+            setEditingRoadmap((v) => !v);
+          }}
+          onChangeRoadmapDraft={setRoadmapDraft}
+          onSaveRoadmap={() => void handleSaveRoadmap()}
+          onCancelEditRoadmap={() => setEditingRoadmap(false)}
+          onToggleStepExpand={(itemId) =>
+            setExpandedSteps((prev) => ({
+              ...prev,
+              [itemId]: !(prev[itemId] ?? itemId === activeItem?.id),
+            }))
+          }
+          onSelectItem={(item) => void handleSelectItem(item)}
+          onOpenStepNotebook={(item) => {
+            setReviewTarget(null);
+            void handleSelectItem(item);
+            setCenterView("notebook");
+          }}
+          onSelectSubitem={(item, sub) => void handleSelectSubitem(item.id, sub.id)}
+          onOpenReview={(item, sub) => handleOpenReview(item, sub)}
+          onLockedClick={(_item, sub, reason) =>
+            onToast(reason || sub.lock_reason || "Conclua o subtópico anterior para desbloquear.")
+          }
+          onToggleProgressionMode={(mode) => void handleToggleProgressionMode(mode)}
+          onPlacementPass={(item, sub) => void handlePlacementPass(item, sub)}
+          onPlacementQuiz={handlePlacementQuiz}
+          onCreateSubguide={(itemId) => void handleCreateSubguide(itemId)}
+          onOpenSourceFile={(fp) => void handleOpenSourceFile(fp)}
+          onRequestRoadmapProposal={() => void sendMainTurn("", "start_session", [])}
+        />
 
         {/* SPLITTER ESQUERDO */}
         <div
@@ -1668,28 +1570,78 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                 Mapa / Grafo
               </button>
             </div>
-            {study.data_dir && (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ minHeight: 26, padding: "0 8px", fontSize: 11 }}
-                title={study.data_dir}
-                onClick={() => {
-                  void navigator.clipboard?.writeText(study.data_dir ?? "");
-                  onToast("Pasta do estudo copiada");
-                }}
-              >
-                Copiar pasta do estudo
-              </button>
-            )}
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              {study.kind === "course" && (
+                <>
+                  <span className="tag" style={{ fontSize: 11 }}>
+                    Curso aterrado
+                  </span>
+                  <a
+                    href={getExportCourseUrl(study.slug)}
+                    download
+                    className="btn btn-ghost"
+                    style={{
+                      minHeight: 26,
+                      padding: "0 8px",
+                      fontSize: 11,
+                      textDecoration: "none",
+                    }}
+                  >
+                    Exportar .zip
+                  </a>
+                </>
+              )}
+              {study.data_dir && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ minHeight: 26, padding: "0 8px", fontSize: 11 }}
+                  title={study.data_dir}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(study.data_dir ?? "");
+                    onToast("Pasta do estudo copiada");
+                  }}
+                >
+                  Copiar pasta do estudo
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="stage" ref={stageScrollRef}>
             {centerView === "notebook" ? (
               <StepNotebookPanel
                 slug={study.slug}
-                itemId={activeItem?.id ?? null}
+                itemId={reviewTarget?.itemId ?? activeItem?.id ?? null}
+                subitems={
+                  study.roadmap_items.find(
+                    (it) => it.id === (reviewTarget?.itemId ?? activeItem?.id)
+                  )?.subitems
+                }
                 refreshKey={refreshKey}
+                filterSubitemId={reviewTarget?.subitemId ?? null}
+                onClearFilterSubitem={() => setReviewTarget(null)}
+                onReviewMistakesInChat={(summary) => {
+                  setCenterView("chat");
+                  void sendMainTurn(summary, "chat");
+                }}
+                reviewBanner={
+                  reviewTarget
+                    ? {
+                        subitemTitle: reviewTarget.subitemTitle,
+                        activeSubitemTitle:
+                          study.roadmap_items
+                            .flatMap((it) => it.subitems ?? [])
+                            .find((s) => s.id === study.active_subitem_id)?.title ??
+                          activeItem?.title ??
+                          "Aula atual",
+                        onReturnToActive: () => {
+                          setReviewTarget(null);
+                          setCenterView("chat");
+                        },
+                      }
+                    : null
+                }
                 onToast={onToast}
               />
             ) : centerView === "graph" ? (
@@ -1714,6 +1666,14 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
               <div className="stage-banner">
                 <div>
                   <b>{activeItem ? activeItem.title : study.title}</b>
+                  {activeSubitem && (
+                    <div className="stage-subtopic-pill" title={activeSubitem.title}>
+                      <span className="mono" style={{ fontSize: 10.5, color: "var(--ac)" }}>
+                        Foco
+                      </span>
+                      <span>{activeSubitem.title}</span>
+                    </div>
+                  )}
                   <div className="steps">
                     <span className={aiStage === "probing" ? "on" : ""}>
                       1. Sondar
@@ -1728,20 +1688,45 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                 </div>
               </div>
 
+              {messages.length === 0 && !isStreaming && carryoverSummary && (
+                <details className="carryover-pill">
+                  <summary>Contexto herdado do subtópico anterior</summary>
+                  <div className="carryover-pill-body">{carryoverSummary}</div>
+                </details>
+              )}
+
               {messages.length === 0 && !isStreaming && (
-                <div className="qa" style={{ padding: 24 }}>
-                  <p style={{ margin: "0 0 8px", fontWeight: 600 }}>
-                    Sessão pronta para começar
-                  </p>
-                  <p className="hint" style={{ margin: 0 }}>
-                    Envie uma mensagem abaixo (ou clique em um snippet) para iniciar a
-                    sondagem e a explicação do tópico ativo.
-                  </p>
+                <div className="qa" style={{ padding: 24, display: "grid", gap: 12 }}>
+                  <div>
+                    <p style={{ margin: "0 0 6px", fontWeight: 600 }}>
+                      Sessão pronta para começar
+                    </p>
+                    <p className="hint" style={{ margin: 0 }}>
+                      Clique no botão abaixo para o tutor iniciar este subtópico, ou digite
+                      uma pergunta / use um dos atalhos rápidos abaixo do campo (como
+                      &ldquo;+ Analogia&rdquo; ou &ldquo;Me testa agora&rdquo;).
+                    </p>
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => void sendMainTurn("", "start_session", [])}
+                    >
+                      Começar aula agora →
+                    </button>
+                  </div>
                 </div>
               )}
 
               <div className="thread">
-                {messages.map((m) => (
+                {messages.map((m, msgIdx) => {
+                  const nextMsg = messages[msgIdx + 1];
+                  const nextUserMessage =
+                    nextMsg && nextMsg.role === "user"
+                      ? { content: nextMsg.content, thinking_draft: nextMsg.thinking_draft }
+                      : null;
+                  return (
                   <div
                     key={m.id}
                     className={`msg ${m.role === "user" ? "me" : ""}`}
@@ -1803,44 +1788,63 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                           disabled={isStreaming}
                           researchMode={study.research_mode}
                           sourcesCount={sourcesCount}
+                          studySlug={study.slug}
+                          sessionId={activeSessionId}
+                          messageId={m.id}
+                          nextUserMessage={nextUserMessage}
                           runnerCapabilities={runnerCapabilities}
                           onAnswerQuiz={(payload) => {
+                            const q = payload as EnrichedQuizPayload;
                             void (async () => {
                               await createAttempt(study.slug, {
                                 item_id: activeItem?.id ?? null,
                                 subitem_id: study.active_subitem_id ?? null,
-                                task_id: "",
+                                task_id: q.taskId ?? "",
                                 task_kind: "quiz",
-                                prompt_summary: payload.question.slice(0, 240),
-                                response_text: `${payload.selectedKey}: ${payload.selectedText}`,
-                                thinking_draft: payload.thinkingDraft ?? "",
+                                prompt_summary: q.question.slice(0, 240),
+                                question_text: q.question,
+                                quiz_options: q.quizOptions ?? [],
+                                correct_answer: q.correctAnswer ?? q.correctKey ?? "",
+                                quiz_explanation: q.quizExplanation ?? "",
+                                response_text: `${q.selectedKey}: ${q.selectedText}`,
+                                thinking_draft: q.thinkingDraft ?? "",
                                 revision_number: 1,
                                 hints_used: 0,
-                                outcome: payload.isCorrect ? "correct" : "incorrect",
+                                outcome: q.isCorrect ? "correct" : "incorrect",
                               }).catch(() => {});
-                              const statusLine = payload.isCorrect
-                                ? `Acertei o quiz (marquei ${payload.selectedKey}: ${payload.selectedText}).`
-                                : `Errei o quiz (marquei ${payload.selectedKey}: ${payload.selectedText}; a resposta correta era ${payload.correctKey}).`;
+                              const statusLine = q.isCorrect
+                                ? `Acertei o quiz (marquei ${q.selectedKey}: ${q.selectedText}).`
+                                : `Errei o quiz (marquei ${q.selectedKey}: ${q.selectedText}; a resposta correta era ${q.correctKey}).`;
                               await sendMainTurn(
                                 statusLine,
                                 "chat",
                                 undefined,
                                 undefined,
-                                payload.thinkingDraft
+                                q.thinkingDraft
                               );
                             })();
                           }}
-                          onSubmitCheckpoint={(ans, thinking) => {
+                          onSubmitCheckpoint={(
+                            ans: string,
+                            thinking?: string,
+                            meta?: CheckpointSubmitMeta
+                          ) => {
                             void (async () => {
                               await createAttempt(study.slug, {
                                 item_id: activeItem?.id ?? null,
                                 subitem_id: study.active_subitem_id ?? null,
-                                task_id: "",
+                                task_id: meta?.blockId ?? "",
                                 task_kind: "checkpoint",
-                                prompt_summary: activeItem?.title ?? "",
+                                question_title: meta?.title || "Checkpoint",
+                                question_text: meta?.prompt || "",
+                                prompt_summary: (
+                                  meta?.prompt ||
+                                  activeItem?.title ||
+                                  "Checkpoint"
+                                ).slice(0, 180),
                                 response_text: ans,
                                 thinking_draft: thinking ?? "",
-                                revision_number: 1,
+                                revision_number: meta?.revisionNumber ?? 1,
                                 hints_used: 0,
                                 outcome: "pending",
                               }).catch(() => {});
@@ -1881,7 +1885,8 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
 
                 {isStreaming && (
                   <div className="msg">
@@ -1895,12 +1900,40 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                         content={streamingText}
                         isStreaming
                         disabled
+                        studySlug={study.slug}
+                        sessionId={activeSessionId}
+                        messageId="streaming"
                         onSubmitCheckpoint={() => {}}
                         onRequestNudge={() => {}}
                         onSkipExplain={() => {}}
                       />
                     </div>
                   </div>
+                )}
+
+                {unlockBanner && !isStreaming && (
+                  <UnlockBannerCard
+                    completed={unlockBanner.completed}
+                    unlocked={unlockBanner.unlocked}
+                    onAdvance={(unlocked) => {
+                      setUnlockBanner(null);
+                      void handleSelectSubitem(unlocked.item_id, unlocked.id, true);
+                    }}
+                    onReviewInNotebook={(completed) => {
+                      setUnlockBanner(null);
+                      setReviewTarget({
+                        itemId: completed.item_id,
+                        subitemId: completed.id,
+                        subitemTitle: completed.title,
+                      });
+                      setCenterView("notebook");
+                    }}
+                    onOpenSummary={() => {
+                      setUnlockBanner(null);
+                      setSummaryOpen(true);
+                    }}
+                    onDismiss={() => setUnlockBanner(null)}
+                  />
                 )}
               </div>
             </div>
@@ -1910,6 +1943,20 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
           {centerView === "chat" && (
           <div className="composer">
             <div className="composer-in">
+              <CliSetupAlert
+                providers={providers}
+                activeProvider={activeProvider}
+                runtimeError={cliError}
+                compact
+                checking={recheckingProviders}
+                onRecheck={() => void handleRecheckProviders()}
+                onDismissError={() => setCliError(null)}
+                onOpenConnections={() => setConnectionsOpen(true)}
+                onCopy={(cmd, lbl) => {
+                  void navigator.clipboard?.writeText(cmd);
+                  onToast(`Comando ${lbl} copiado`);
+                }}
+              />
               {pendingAttachments.length > 0 && (
                 <div className="composer-attachments">
                   {pendingAttachments.map((att) => (
@@ -2708,6 +2755,51 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                   Copiar prompt
                 </button>
               </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Modal Conexões de IA */}
+      {connectionsOpen && (
+        <>
+          <div className="scrim" onClick={() => setConnectionsOpen(false)} />
+          <div
+            className="modal wide"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="connModalTitle"
+          >
+            <div className="modal-head">
+              <div>
+                <h2 id="connModalTitle">Conexões de IA</h2>
+                <span className="hint">Gerencie CLIs locais e API keys sem sair da aula</span>
+              </div>
+              <button
+                className="btn btn-ghost btn-icon"
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setConnectionsOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ overflowY: "auto", maxHeight: "65vh", paddingRight: 4 }}>
+              <AiConnectionsPanel
+                providers={providers}
+                checkingProviders={recheckingProviders}
+                onRefreshProviders={handleRecheckProviders}
+                onToast={onToast}
+              />
+            </div>
+            <div className="modal-foot">
+              <button
+                className="btn btn-primary"
+                type="button"
+                onClick={() => setConnectionsOpen(false)}
+              >
+                Fechar
+              </button>
             </div>
           </div>
         </>
