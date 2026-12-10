@@ -5,6 +5,7 @@ from pathlib import Path
 import yaml
 
 from app.schemas import ObsidianSyncResponse, StudyDetail
+from app.services.secret_store import get_secret_store
 from app.services.storage import utc_now_iso
 
 
@@ -40,9 +41,10 @@ def sync_study_to_obsidian(study: StudyDetail, vault_path: str) -> ObsidianSyncR
     }
 
     written_files: list[str] = []
+    store = get_secret_store()
     for filename, (doc_kind, content) in docs.items():
         rendered = _with_frontmatter(study, doc_kind, content, updated_at)
-        (target_dir / filename).write_text(rendered, encoding="utf-8")
+        (target_dir / filename).write_text(store.redact_text(rendered), encoding="utf-8")
         written_files.append(filename)
 
     return ObsidianSyncResponse(

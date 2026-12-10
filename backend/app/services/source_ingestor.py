@@ -6,11 +6,17 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-from app.services.web_research import sanitize_snippet, utc_now_iso, validate_public_url
+from app.services.secret_store import is_sensitive_path
+from app.services.web_research import (
+    MAX_FETCH_BYTES,
+    fetch_public_url,
+    sanitize_snippet,
+    utc_now_iso,
+)
 
 _YT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _PREFERRED_YT_LANGS = ["pt", "pt-BR", "en", "en-US"]
@@ -240,27 +246,17 @@ async def ingest_url_source(
     max_bytes: int = 1_500_000,
     timeout: float = 12.0,
 ) -> dict[str, Any]:
-    """Fetch a public web page safely (SSRF-guarded) and extract title + main text."""
-    current_url = validate_public_url(url)
+    """Fetch a public web page safely (SSRF-guarded, streamed, byte-capped) and extract text."""
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Extudos/2.0"}
+    limit = max(1, min(int(max_bytes), MAX_FETCH_BYTES))
 
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, headers=headers) as client:
-        resp: httpx.Response | None = None
-        for _ in range(4):
-            resp = await client.get(current_url)
-            if resp.status_code in {301, 302, 303, 307, 308} and resp.headers.get("location"):
-                next_url = urljoin(current_url, resp.headers["location"])
-                current_url = validate_public_url(next_url)
-                continue
-            break
-        assert resp is not None
-        if resp.status_code >= 400:
-            raise ValueError(f"Erro HTTP {resp.status_code} ao acessar '{current_url}'.")
+        fetched = await fetch_public_url(client, url, max_bytes=limit, timeout=timeout)
 
-        raw_bytes = resp.content[:max_bytes]
-        decoded = raw_bytes.decode(resp.encoding or "utf-8", errors="replace")
+    current_url = fetched.url
+    decoded = fetched.content.decode(fetched.encoding or "utf-8", errors="replace")
 
-    content_type = (resp.headers.get("content-type") or "").lower()
+    content_type = (fetched.headers.get("content-type") or "").lower()
     if "html" in content_type or "<html" in decoded[:500].lower():
         title, text = _extract_html_title_and_text(decoded, current_url)
     else:
@@ -292,6 +288,8 @@ def ingest_local_source(local_path: str, max_chars: int = 120_000) -> dict[str, 
     target = Path(raw).expanduser().resolve()
     if not target.exists() or not target.is_file():
         raise ValueError(f"Arquivo local não encontrado: '{raw}'.")
+    if is_sensitive_path(target):
+        raise ValueError(f"Arquivo sensível bloqueado (chaves/credenciais): '{target.name}'.")
 
     suffix = target.suffix.lower()
     if suffix == ".pdf":
@@ -345,8 +343,8 @@ def select_relevant_source_excerpts(
     max_chars: int = 5000,
 ) -> str:
     """
-    Select relevant excerpts from ingested sources formatted with [F1], [F2] identifiers
-    for grounded prompt injection.
+    Select relevant excerpts from ingested sources formatted with their real title/location
+    for grounded prompt injection (without ephemeral [F1]/[F2] codes).
     """
     if not sources_with_text:
         return ""
@@ -358,10 +356,9 @@ def select_relevant_source_excerpts(
     for idx, (meta, full_text) in enumerate(sources_with_text, start=1):
         if remaining <= 120:
             break
-        tag = f"[F{idx}]"
-        title = str(meta.get("title") or f"Fonte {idx}")
-        loc = str(meta.get("url") or meta.get("local_path") or meta.get("kind") or "")
-        header = f"{tag} {title}" + (f" ({loc})" if loc else "")
+        title = str(meta.get("title") or f"Material {idx}").strip()
+        loc = str(meta.get("url") or meta.get("local_path") or meta.get("kind") or "").strip()
+        header = f"Fonte: {title}" + (f" ({loc})" if loc else "")
 
         text_body = (full_text or "").strip()
         if not text_body:

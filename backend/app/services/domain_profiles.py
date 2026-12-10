@@ -52,6 +52,9 @@ DOMAIN_PROFILES: dict[DomainProfileId, DomainProfile] = {
         ),
         teaching_guidance=(
             "Priorize modelos mentais de execução, invariantes, casos de borda e trade-offs de engenharia. "
+            "Ao introduzir tipos primitivos, coleções ou estruturas de dados, apresente antes de qualquer prática "
+            "uma tabela de referência clara (o que guarda, stack vs heap / ownership / cópia vs move quando aplicável, "
+            "operações principais e comparação com linguagens que o aluno já conhece) acompanhada de exemplos comentados. "
             "Siga a escada de prática produtiva: prever/traçar execução → parsons (ordenar blocos) → "
             "debug_drill (encontrar/corrigir bug) → code_full estilo LeetCode (assinatura, exemplos entrada→saída, restrições e critérios). "
             "NUNCA dê a implementação pronta antes de uma tentativa real do aluno."
@@ -228,6 +231,62 @@ DOMAIN_PROFILES: dict[DomainProfileId, DomainProfile] = {
             "frente a um contra-argumento."
         ),
     ),
+    "skill_performance": DomainProfile(
+        id="skill_performance",
+        label="Habilidades, Jogos & Performance",
+        description="Cenários táticos de decisão, revisão de replay/VOD, métricas mensuráveis e treino deliberado (e-sports, jogos, esportes e música).",
+        snippets=[
+            SnippetItem(
+                id="decision_scenario",
+                label="+ Cenário de decisão",
+                instruction="Proponha um cenário situacional curto com 1 variável principal para eu escolher a melhor decisão e justificar o trade-off.",
+            ),
+            SnippetItem(
+                id="replay_checklist",
+                label="Checklist de replay/VOD",
+                instruction="Monte um checklist objetivo de 3 pontos para eu revisar um replay, VOD ou gravação minha.",
+            ),
+            SnippetItem(
+                id="metric",
+                label="Métrica para acompanhar",
+                instruction="Defina 1 métrica concreta e mensurável (ex.: tempo morto, CS/min, precisão, ritmo) para acompanhar na próxima sessão.",
+            ),
+            SnippetItem(
+                id="test",
+                label="Me testa num cenário novo",
+                instruction="Crie um cenário novo de decisão (:::quiz ou :::checkpoint) para testar se eu aplico o conceito sob pressão.",
+            ),
+            SnippetItem(
+                id="nudge",
+                label="Só uma dica",
+                instruction="Dê apenas uma dica mínima (nudge) apontando o sinal de leitura que faltou na análise.",
+            ),
+            SnippetItem(
+                id="summary",
+                label="Resume até aqui",
+                instruction="Resuma as regras de decisão, trade-offs e métricas vistas até agora.",
+            ),
+            SnippetItem(
+                id="diagram",
+                label="+ Diagrama",
+                instruction="Inclua um diagrama visual curto em bloco ```mermaid (flowchart TD/LR ou stateDiagram-v2) mapeando árvores de decisão, janelas de tempo ou rotações.",
+            ),
+        ],
+        probing_guidance=(
+            "Na sondagem inicial, descubra o nível/experiência atual do aluno, sua função, papel ou instrumento principal, "
+            "o objetivo prático e quais métricas ou gravações (replays/VODs) ele já acompanha."
+        ),
+        teaching_guidance=(
+            "Ensine por cenários táticos de decisão (quiz situacional com 1 variável por vez), revisão guiada de replay/VOD "
+            "(checklist curto de 3 pontos), métricas concretas e mensuráveis (ex.: tempo morto, CS/min, posicionamento, checkpoints de decisão, precisão rítmica) "
+            "e treino deliberado (1 hábito mensurável por vez); evite teoria longa sem cenário aplicado. "
+            "VOLATILIDADE DE PATCH/META: números, builds, runas, balanceamentos e meta mudam entre patches/temporadas — "
+            "nunca afirme números de patch não verificados como verdade atemporal; sinalize explicitamente para verificar no patch atual."
+        ),
+        mastery_criteria=(
+            "O aluno aplica a regra em um cenário novo, justifica o trade-off da decisão e aponta a métrica concreta que mudaria em partida ou execução real."
+        ),
+    ),
     "general": DomainProfile(
         id="general",
         label="Geral",
@@ -282,6 +341,123 @@ DOMAIN_PROFILES: dict[DomainProfileId, DomainProfile] = {
             "O aluno explica a ideia central com clareza (Feynman), cria um exemplo novo próprio e identifica casos limite."
         ),
     ),
+    "platform_course": DomainProfile(
+        id="platform_course",
+        label="Curso de Plataforma / Produto",
+        description=(
+            "Uso real de uma plataforma ou produto: tarefas, caminhos na interface, "
+            "troubleshooting e cenários de atendimento."
+        ),
+        snippets=[
+            SnippetItem(
+                id="scenario",
+                label="Me dê um cenário",
+                instruction="Crie um cenário realista de uso da plataforma e peça o próximo passo correto.",
+            ),
+            SnippetItem(
+                id="where",
+                label="Onde clico?",
+                instruction="Explique o caminho exato na interface, passo a passo, usando apenas o que consta na base do curso.",
+            ),
+            SnippetItem(
+                id="common_error",
+                label="Qual o erro comum?",
+                instruction="Mostre o erro mais comum nessa tarefa, como reconhecê-lo e como corrigir.",
+            ),
+            SnippetItem(
+                id="test",
+                label="Me testa agora",
+                instruction="Faça uma pergunta situacional curta sobre o fluxo do produto para testar se eu realmente entendi.",
+            ),
+            SnippetItem(
+                id="slower",
+                label="Vai mais devagar",
+                instruction="Quebre o próximo fluxo em passos menores, um clique/ação por vez.",
+            ),
+            SnippetItem(
+                id="summary",
+                label="Resume até aqui",
+                instruction="Faça um resumo objetivo das ações e caminhos vistos até agora.",
+            ),
+            SnippetItem(
+                id="diagram",
+                label="+ Diagrama",
+                instruction="Inclua um diagrama curto em bloco ```mermaid (flowchart TD) do fluxo de telas e decisões.",
+            ),
+        ],
+        probing_guidance=(
+            "Na sondagem, descubra a função do aluno (cliente, suporte, novo colaborador), o nível de "
+            "familiaridade com a plataforma e qual tarefa real ele precisa executar primeiro."
+        ),
+        teaching_guidance=(
+            "Ensine por tarefa → caminho → verificação, mencionando o título do arquivo ou link da base quando útil "
+            "(nunca códigos internos como `[F1]`/`[F2]`). "
+            "Use troubleshooting causa→solução extraído da base e cenários situacionais "
+            "('o cliente pede X, o que você faz?'). Nunca invente nomes de menu, botões, telas ou políticas."
+        ),
+        mastery_criteria=(
+            "O aluno descreve o fluxo completo sem consultar, escolhe o caminho certo em cenários novos "
+            "e sabe indicar qual documento ou seção da base sustenta cada passo."
+        ),
+    ),
+    "corporate_onboarding": DomainProfile(
+        id="corporate_onboarding",
+        label="Cultura, Missão & Valores",
+        description=(
+            "Missão, valores, cultura e comportamento esperado em uma empresa, com vocabulário próprio."
+        ),
+        snippets=[
+            SnippetItem(
+                id="dilemma",
+                label="Dilema",
+                instruction="Proponha um dilema prático que exija aplicar um valor documentado da empresa.",
+            ),
+            SnippetItem(
+                id="real_example",
+                label="Exemplo real",
+                instruction="Traga um exemplo concreto de comportamento alinhado (ou não) a um valor, citando a fonte.",
+            ),
+            SnippetItem(
+                id="glossary",
+                label="Termo do glossário",
+                instruction="Explique um termo do vocabulário da empresa e em que situação ele aparece.",
+            ),
+            SnippetItem(
+                id="test",
+                label="Me testa agora",
+                instruction="Faça uma pergunta curta sobre um valor ou política da base, citando a fonte esperada.",
+            ),
+            SnippetItem(
+                id="slower",
+                label="Vai mais devagar",
+                instruction="Detalhe o próximo valor ou política em partes menores, com um exemplo por parte.",
+            ),
+            SnippetItem(
+                id="summary",
+                label="Resume até aqui",
+                instruction="Resuma os valores e políticas vistos até agora em bullets curtos com fonte.",
+            ),
+            SnippetItem(
+                id="diagram",
+                label="+ Diagrama",
+                instruction="Inclua um mapa conceitual curto em bloco ```mermaid ligando missão, valores e práticas.",
+            ),
+        ],
+        probing_guidance=(
+            "Na sondagem, entenda o papel do aluno na empresa, quanto ele já conhece da cultura e "
+            "qual situação real (integração, decisão, conflito) ele quer preparar."
+        ),
+        teaching_guidance=(
+            "Trabalhe com cenários e dilemas ligados a um valor documentado, mencionando o título do material ou link "
+            "da base quando relevante (nunca códigos internos como `[F1]`/`[F2]`). "
+            "Apresente o vocabulário da empresa (glossário) no contexto de uso. "
+            "Nunca opine sobre política não documentada na base."
+        ),
+        mastery_criteria=(
+            "O aluno aplica o valor a um cenário novo, cita a política/fonte que sustenta a decisão "
+            "e não inventa regras ausentes da base."
+        ),
+    ),
 }
 
 _LANGUAGE_KEYWORDS = (
@@ -329,10 +505,53 @@ _PROGRAMMING_KEYWORDS = (
     "programação",
     "programacao",
     "engenharia de software",
+    "git",
+    "backend",
+    "frontend",
+    "código",
+    "codigo",
     "llm",
     "transformers",
     "machine learning",
     "deep learning",
+)
+_SKILL_PERFORMANCE_KEYWORDS = (
+    "lol",
+    "league of legends",
+    "jungle",
+    "jungler",
+    "gragas",
+    "valorant",
+    "cs2",
+    "cs:go",
+    "counter-strike",
+    "dota",
+    "overwatch",
+    "fortnite",
+    "apex",
+    "rocket league",
+    "xadrez",
+    "chess",
+    "poker",
+    "violão",
+    "violao",
+    "piano",
+    "guitarra",
+    "bateria",
+    "tênis",
+    "tenis",
+    "basquete",
+    "futebol",
+    "corrida",
+    "natação",
+    "natacao",
+    "vôlei",
+    "volei",
+    "e-sports",
+    "esports",
+    "replay",
+    "vod",
+    "pathing",
 )
 _MATH_SCIENCE_KEYWORDS = (
     "cálculo",
@@ -385,7 +604,10 @@ def list_domain_profiles() -> list[DomainProfile]:
         DOMAIN_PROFILES["languages"],
         DOMAIN_PROFILES["math_science"],
         DOMAIN_PROFILES["business_law_finance"],
+        DOMAIN_PROFILES["skill_performance"],
         DOMAIN_PROFILES["general"],
+        DOMAIN_PROFILES["platform_course"],
+        DOMAIN_PROFILES["corporate_onboarding"],
     ]
 
 
@@ -393,11 +615,24 @@ def suggest_domain_profile(
     title: str,
     topic_description: str = "",
     kind: str = "free_topic",
-) -> tuple[DomainProfileId, str]:
+    *,
+    goal: str = "",
+    tags: list[str] | None = None,
+) -> tuple[str, str]:
     if kind == "local_repo":
         return "programming", "Estudo vinculado a repositório local sugere perfil de Programação & Engenharia."
+    if kind == "course":
+        return (
+            "platform_course",
+            "Curso criado a partir de base/produto sugere perfil de Curso de Plataforma.",
+        )
 
-    text = f"{title} {topic_description}".lower()
+    tag_text = " ".join(tags) if tags else ""
+    text = f"{title} {topic_description} {goal} {tag_text}".lower()
+
+    for kw in _SKILL_PERFORMANCE_KEYWORDS:
+        if re.search(rf"(?<!\w){re.escape(kw.strip())}(?!\w)", text):
+            return "skill_performance", f"Termo detectado ('{kw.strip()}') indica Habilidades, Jogos & Performance."
 
     for kw in _LANGUAGE_KEYWORDS:
         if kw in text:
@@ -416,3 +651,22 @@ def suggest_domain_profile(
             return "programming", f"Termo detectado ('{kw.strip()}') indica Programação & Engenharia."
 
     return "general", "Tema amplo sem domínio específico detectado; perfil Geral recomendado."
+
+
+def infer_domain_profile(
+    title: str,
+    goal: str = "",
+    tags: list[str] | None = None,
+    explicit: str | None = None,
+    kind: str = "free_topic",
+) -> str:
+    """Resolve the effective domain profile, respecting valid explicit choices.
+
+    ``kind`` is forwarded so study kind keeps its hard override: a ``local_repo``
+    study is always ``programming`` even when the title is neutral.
+    """
+    normalized_explicit = (explicit or "").strip()
+    if normalized_explicit and normalized_explicit != "auto" and normalized_explicit in DOMAIN_PROFILES:
+        return normalized_explicit
+    profile_id, _ = suggest_domain_profile(title, topic_description=goal, goal=goal, tags=tags, kind=kind)
+    return profile_id
