@@ -5,7 +5,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from app.schemas import DomainStatus, SessionRecord, StudyDetail
+from app.schemas import DomainStatus, RoadmapItem, SessionRecord, StudyDetail
+from app.services.secret_store import get_secret_store
 from app.services.storage import StorageService
 
 MAX_JOURNEY_SUMMARY_CHARS = 600
@@ -19,6 +20,16 @@ _STATUS_RANK: dict[DomainStatus, int] = {
 
 def _today_str() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _redact(text: str) -> str:
+    """Scrub secrets before any memory/step note is written to disk."""
+    if not text:
+        return text
+    try:
+        return get_secret_store().redact_text(text)
+    except Exception:
+        return text
 
 
 def _normalize_obs(text: str) -> str:
@@ -167,6 +178,60 @@ def _dedupe_preserve_order(items: list[str], limit: int | None = None) -> list[s
     return out
 
 
+def _draft_backed_by_correct_attempt(
+    msg: Any,
+    next_ts: str,
+    attempts: list[Any],
+) -> bool:
+    """True when the learner's draft on this turn produced a correct attempt."""
+    start = str(getattr(msg, "created_at", "") or "")
+    if not start:
+        return False
+    for attempt in attempts:
+        if getattr(attempt, "outcome", "") != "correct":
+            continue
+        created = str(getattr(attempt, "created_at", "") or "")
+        if not created or created < start:
+            continue
+        if next_ts and created >= next_ts:
+            continue
+        return True
+    return False
+
+
+def _resolve_session_focus(
+    study: StudyDetail, session: SessionRecord
+) -> tuple[str | None, str | None, RoadmapItem | None]:
+    """Item/subitem this session is about; global pointer only for legacy ``default``."""
+    item_id = session.item_id or (study.active_item_id if session.id == "default" else None)
+    subitem_id = session.subitem_id or (
+        study.active_subitem_id if session.id == "default" else None
+    )
+    item = next((it for it in study.roadmap_items if it.id == item_id), None)
+    if item is None and (session.id == "default" or not item_id):
+        item = next((it for it in study.roadmap_items if it.id == study.active_item_id), None)
+        if item is not None:
+            item_id = item.id
+            subitem_id = subitem_id or study.active_subitem_id
+    return item_id, subitem_id, item
+
+
+_FOCUS_TERM_RE = re.compile(
+    r"\b[A-Z][\w]*(?:-[A-Z0-9][\w]*)+(?:\s+[A-Z][\w-]*)*"
+    r"|\b[A-Z][\w]*(?:\s+[A-Z][\w-]*)+"
+)
+
+
+def _extract_focus_concept(text: str, max_len: int = 80) -> str:
+    """Pull the salient technical term from a learner message without echoing the chat."""
+    cleaned = _strip_directive_blocks(text or "")
+    for match in _FOCUS_TERM_RE.finditer(cleaned):
+        candidate = re.sub(r"\s+", " ", match.group(0)).strip(" .,:;!?")
+        if len(candidate) >= 3:
+            return candidate[:max_len]
+    return ""
+
+
 def _heuristic_observe(
     study: StudyDetail,
     session: SessionRecord,
@@ -187,7 +252,9 @@ def _heuristic_observe(
 
     user_msgs = [m for m in messages if m.role == "user"]
     assistant_msgs = [m for m in messages if m.role == "assistant"]
-    active_item = next((it for it in study.roadmap_items if it.id == study.active_item_id), None)
+    attempt_list = list(attempts or [])
+    user_indices = [i for i, m in enumerate(messages) if m.role == "user"]
+    _, _, active_item = _resolve_session_focus(study, session)
     topic_label = active_item.title if active_item else study.title
 
     observations: list[str] = []
@@ -197,7 +264,8 @@ def _heuristic_observe(
     step_hits: list[str] = []
     step_doubts: list[str] = []
 
-    for umsg in user_msgs:
+    for pos, umsg_index in enumerate(user_indices):
+        umsg = messages[umsg_index]
         clean_u = re.sub(r"\s+", " ", umsg.content.strip())
         u_lower = clean_u.lower()
         u_preview = (clean_u[:157] + "...") if len(clean_u) > 160 else clean_u
@@ -208,20 +276,26 @@ def _heuristic_observe(
             step_doubts.append(f"Errou quiz: {u_preview}")
 
         if umsg.thinking_draft.strip():
-            draft_preview = re.sub(r"\s+", " ", umsg.thinking_draft.strip())[:140]
-            step_doubts.append(f"Raciocínio/dúvida: {draft_preview}")
+            next_ts = (
+                str(getattr(messages[user_indices[pos + 1]], "created_at", "") or "")
+                if pos + 1 < len(user_indices)
+                else ""
+            )
+            if not _draft_backed_by_correct_attempt(umsg, next_ts, attempt_list):
+                draft_preview = re.sub(r"\s+", " ", umsg.thinking_draft.strip())[:140]
+                step_doubts.append(f"Raciocínio/dúvida: {draft_preview}")
 
     if user_msgs:
-        last_user = re.sub(r"\s+", " ", user_msgs[-1].content.strip())
-        if len(last_user) > 140:
-            last_user = last_user[:137] + "..."
-        observations.append(f"Explorou `{topic_label}` com foco em: {last_user}")
-
+        focus_concept = _extract_focus_concept(user_msgs[-1].content)
+        if focus_concept:
+            observations.append(f"Conceito em foco ({topic_label}): {focus_concept}")
         if user_msgs[-1].thinking_draft.strip():
             draft_preview = re.sub(r"\s+", " ", user_msgs[-1].thinking_draft.strip())[:120]
             observations.append(f"Registrou rascunho de raciocínio próprio: {draft_preview}")
 
-    for att in attempts or []:
+    for att in attempt_list:
+        if getattr(att, "task_kind", "") == "quiz":
+            continue
         att_label = att.task_id or att.task_kind
         rubric = getattr(att, "rubric_results", None) or []
         met_items = [r.criterion.strip() for r in rubric if getattr(r, "met", False) and getattr(r, "criterion", "").strip()]
@@ -305,6 +379,11 @@ def _heuristic_observe(
         )
         if first_line:
             notes.append(f"**{topic_label}:** {first_line[:180]}")
+
+    if step_concepts:
+        observations.append(
+            f"Estudou conceitos de `{topic_label}`: {'; '.join(step_concepts[:3])}"
+        )
 
     summary = f"Estudo `{study.title}` — tópico atual: {topic_label} ({len(session.messages)} mensagens na sessão)."
     return {
@@ -652,6 +731,7 @@ async def observe_study_memory(
         }
 
     extracted: dict[str, Any] | None = None
+    focus_item_id, focus_subitem_id, focus_item = _resolve_session_focus(study, session)
     if use_llm:
         provider = config.fast_provider or config.primary_provider
         model = config.fast_model or config.primary_model
@@ -661,7 +741,6 @@ async def observe_study_memory(
             if adapter.status().available:
                 recent = session.messages[-12:]
                 transcript = "\n".join(f"[{m.role}] {m.content[:500]}" for m in recent)
-                active_item = next((it for it in study.roadmap_items if it.id == study.active_item_id), None)
                 sys_prompt = (
                     "Você é o observador de memória do EstudosHub. Extraia observações atômicas e limpas sobre o aprendizado do aluno "
                     "e retorne APENAS um JSON válido com as chaves: "
@@ -674,8 +753,8 @@ async def observe_study_memory(
                 )
                 usr_prompt = (
                     f"Estudo: {study.title} (domínio: {study.domain_profile})\n"
-                    f"Tópico ativo: {active_item.id if active_item else 'N/A'} (status atual: {active_item.status if active_item else 'N/A'})\n"
-                    f"Memória atual:\n{study.memory_md[:1000]}\n\n"
+                    f"Tópico ativo: {focus_item_id or 'N/A'} (status atual: {focus_item.status if focus_item else 'N/A'})\n"
+                    f"Memória atual:\n{study.memory_md[-1000:]}\n\n"
                     f"Mensagens recentes:\n{transcript}"
                 )
                 chunks: list[str] = []
@@ -696,10 +775,20 @@ async def observe_study_memory(
             extracted = None
 
     active_attempts = (
-        storage.list_attempts(slug, item_id=study.active_item_id, limit=20)
-        if study.active_item_id
+        storage.list_attempts(slug, item_id=focus_item_id, limit=40)
+        if focus_item_id
         else []
     )
+    if focus_subitem_id:
+        scoped_attempts = [
+            attempt
+            for attempt in active_attempts
+            if attempt.subitem_id in (None, focus_subitem_id)
+        ]
+        if scoped_attempts:
+            active_attempts = scoped_attempts[:20]
+    else:
+        active_attempts = active_attempts[:20]
     if extracted is None:
         extracted = _heuristic_observe(study, session, attempts=active_attempts)
 
@@ -719,20 +808,22 @@ async def observe_study_memory(
     )
     new_notes_md = _merge_notes_md(study.notes_md, _as_str_list(extracted.get("notes")))
 
+    new_memory_md = _redact(new_memory_md)
+    new_notes_md = _redact(new_notes_md)
     storage.update_memory_md(slug, new_memory_md)
     if new_notes_md != study.notes_md:
         storage.update_notes_md(slug, new_notes_md)
 
-    # Enrich active step notebook (steps/<active_item_id>.md) without overwriting manual notes
-    if study.active_item_id and any(it.id == study.active_item_id for it in study.roadmap_items):
-        notebook = storage.get_step_notebook(slug, study.active_item_id)
+    # Enrich the focused step notebook (steps/<item>.md) without overwriting manual notes
+    if focus_item_id and any(it.id == focus_item_id for it in study.roadmap_items):
+        notebook = storage.get_step_notebook(slug, focus_item_id)
         step_concepts = _as_str_list(extracted.get("step_concepts"))
         step_examples = _as_str_list(extracted.get("step_examples"))
         step_hits = _as_str_list(extracted.get("step_hits"))
         step_doubts = _as_str_list(extracted.get("step_doubts"))
         queue = storage.get_review_queue(slug)
         step_review = next(
-            (r for r in queue.items if r.item_id == study.active_item_id),
+            (r for r in queue.items if r.item_id == focus_item_id),
             None,
         )
         correct_count = sum(1 for a in active_attempts if a.outcome == "correct")
@@ -757,23 +848,32 @@ async def observe_study_memory(
             evidence_line=evidence_line,
         )
         if merged_step != notebook.content_md:
-            storage.update_step_notebook(slug, study.active_item_id, merged_step)
+            storage.update_step_notebook(slug, focus_item_id, _redact(merged_step))
 
     roadmap_updated = False
     rec_status = extracted.get("recommended_status")
-    if study.active_item_id and isinstance(rec_status, str) and rec_status in _STATUS_RANK:
+    if focus_item_id and isinstance(rec_status, str) and rec_status in _STATUS_RANK:
         # Guardrail: never promote to 'mastered' without verified student attempt evidence
         has_practice_evidence = storage.has_verified_correct_attempt(
-            slug, item_id=study.active_item_id
+            slug, item_id=focus_item_id
         )
         if rec_status == "mastered" and not has_practice_evidence:
             rec_status = "practicing"
 
-        active_item = next((it for it in study.roadmap_items if it.id == study.active_item_id), None)
+        active_item = next((it for it in study.roadmap_items if it.id == focus_item_id), None)
+        if (
+            rec_status == "mastered"
+            and active_item is not None
+            and active_item.subitems
+            and any(sub.status != "mastered" for sub in active_item.subitems)
+        ):
+            # Steps with subitems derive their status from the rollup, never from the observer.
+            rec_status = "practicing"
+
         if active_item and _STATUS_RANK[rec_status] > _STATUS_RANK[active_item.status]:
             storage.patch_roadmap_item(
                 slug,
-                study.active_item_id,
+                focus_item_id,
                 status=rec_status,
                 status_origin="observed",
             )
