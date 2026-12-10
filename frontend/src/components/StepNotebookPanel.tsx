@@ -1,21 +1,34 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getStepNotebook, listAttempts, observeMemory, saveStepNotebook } from "../lib/apiClient";
 import type {
-  AttemptOutcome,
   AttemptRecord,
   RoadmapStatus,
+  RoadmapSubitem,
   StatusOrigin,
   StepNotebook,
-  TaskKind,
 } from "../types/contracts";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import { StepPracticeTimeline } from "./StepPracticeTimeline";
+
+export interface ReviewBannerInfo {
+  subitemTitle: string;
+  activeSubitemTitle?: string;
+  onReturnToActive: () => void;
+}
 
 interface StepNotebookPanelProps {
   slug: string;
   itemId: string | null;
   refreshKey?: number;
   onToast: (msg: string) => void;
+  subitems?: RoadmapSubitem[];
+  filterSubitemId?: string | null;
+  onClearFilterSubitem?: () => void;
+  reviewBanner?: ReviewBannerInfo | null;
+  onReviewMistakesInChat?: (summary: string) => void;
 }
+
+type NotebookTab = "practice" | "summary" | "notes";
 
 const STATUS_LABEL: Record<RoadmapStatus, string> = {
   not_seen: "não visto",
@@ -30,42 +43,117 @@ const ORIGIN_LABEL: Record<StatusOrigin, string> = {
   initial: "inicial",
 };
 
-const OUTCOME_LABEL: Record<AttemptOutcome, string> = {
-  correct: "correto",
-  partial: "parcial",
-  incorrect: "incorreto",
-  pending: "pendente",
-};
+const LEGACY_PRACTICE_HEADING_RE = /^##\s+Prática\s*\((?:Acertos|Erros\s+e\s+Dúvidas)\)\s*$/i;
+const EXAMPLES_NOTES_HEADING_RE = /^##\s+(?:Exemplos\s+Salvos|Anotações\s+Pessoais)\b/i;
+const RAW_ATTEMPT_LINE_RE = /^-\s+\[(?:correct|partial|incorrect|pending)\]\s+/i;
 
-const KIND_LABEL: Record<TaskKind, string> = {
-  quiz: "Quiz",
-  checkpoint: "Checkpoint",
-  code_full: "Código",
-  debug_drill: "Debug",
-  parsons: "Parsons",
-  feynman_rubric: "Feynman",
-  language_output: "Idioma",
-  short_answer: "Prática",
-};
+export function stripLegacyPracticeMarkdown(md: string): string {
+  const lines = md.split(/\r?\n/);
+  const kept: string[] = [];
+  let skippingSection = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^#{1,2}\s+/.test(trimmed)) {
+      if (LEGACY_PRACTICE_HEADING_RE.test(trimmed) || EXAMPLES_NOTES_HEADING_RE.test(trimmed)) {
+        skippingSection = true;
+        continue;
+      }
+      skippingSection = false;
+    }
+    if (skippingSection) continue;
+    if (RAW_ATTEMPT_LINE_RE.test(trimmed)) continue;
+    kept.push(line);
+  }
+
+  // Strip empty ## headings that have no non-empty body lines before the next heading or EOF
+  const finalLines: string[] = [];
+  for (let i = 0; i < kept.length; i++) {
+    const trimmed = kept[i].trim();
+    if (/^##\s+/.test(trimmed)) {
+      let hasBody = false;
+      for (let j = i + 1; j < kept.length; j++) {
+        const nextTrimmed = kept[j].trim();
+        if (/^#{1,2}\s+/.test(nextTrimmed)) break;
+        if (nextTrimmed.length > 0) {
+          hasBody = true;
+          break;
+        }
+      }
+      if (!hasBody) continue;
+    }
+    finalLines.push(kept[i]);
+  }
+
+  return finalLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function extractExamplesAndNotesMarkdown(md: string): string {
+  const lines = md.split(/\r?\n/);
+  const sections: { heading: string; body: string[] }[] = [];
+  let current: { heading: string; body: string[] } | null = null;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^#{1,2}\s+/.test(trimmed)) {
+      if (current && current.body.some((l) => l.trim().length > 0)) {
+        sections.push(current);
+      }
+      if (EXAMPLES_NOTES_HEADING_RE.test(trimmed)) {
+        current = { heading: line, body: [] };
+      } else {
+        current = null;
+      }
+      continue;
+    }
+    if (current) {
+      current.body.push(line);
+    }
+  }
+  if (current && current.body.some((l) => l.trim().length > 0)) {
+    sections.push(current);
+  }
+
+  if (sections.length === 0) return "";
+  return sections
+    .map((s) => `${s.heading}\n${s.body.join("\n").trim()}`)
+    .join("\n\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function countGroupedExercises(attempts: AttemptRecord[]): number {
+  const keys = new Set<string>();
+  for (const att of attempts) {
+    keys.add(att.task_id?.trim() ? `task:${att.task_id.trim()}` : `id:${att.id}`);
+  }
+  return keys.size;
+}
 
 export function StepNotebookPanel({
   slug,
   itemId,
   refreshKey = 0,
   onToast,
+  subitems,
+  filterSubitemId = null,
+  onClearFilterSubitem,
+  reviewBanner = null,
+  onReviewMistakesInChat,
 }: StepNotebookPanelProps) {
   const [notebook, setNotebook] = useState<StepNotebook | null>(null);
   const [attempts, setAttempts] = useState<AttemptRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<NotebookTab>("summary");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [attemptFilter, setAttemptFilter] = useState<"all" | "mistakes">("all");
   const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving">("saved");
   const editingRef = useRef(false);
   const saveStateRef = useRef<"saved" | "dirty" | "saving">("saved");
   const lastItemIdRef = useRef<string | null>(null);
+  const userPickedTabRef = useRef(false);
 
   useEffect(() => {
     editingRef.current = editing;
@@ -74,6 +162,12 @@ export function StepNotebookPanel({
   useEffect(() => {
     saveStateRef.current = saveState;
   }, [saveState]);
+
+  useEffect(() => {
+    if (reviewBanner || filterSubitemId) {
+      setActiveTab("practice");
+    }
+  }, [reviewBanner, filterSubitemId]);
 
   const loadNotebook = useCallback(
     async (
@@ -90,6 +184,13 @@ export function StepNotebookPanel({
         if (isCancelled?.()) return;
         setNotebook(data);
         setAttempts(stepAttempts);
+        if (!userPickedTabRef.current) {
+          setActiveTab(
+            stepAttempts.length > 0 || Boolean(reviewBanner) || Boolean(filterSubitemId)
+              ? "practice"
+              : "summary"
+          );
+        }
         if (!(preserveActiveEdit && (editingRef.current || saveStateRef.current === "dirty"))) {
           setDraft(data.content_md);
           setSaveState("saved");
@@ -102,7 +203,7 @@ export function StepNotebookPanel({
         if (!isCancelled?.()) setLoading(false);
       }
     },
-    [slug, onToast]
+    [slug, onToast, reviewBanner, filterSubitemId]
   );
 
   useEffect(() => {
@@ -117,6 +218,7 @@ export function StepNotebookPanel({
     lastItemIdRef.current = itemId;
     if (itemChanged) {
       setEditing(false);
+      userPickedTabRef.current = false;
     }
     void loadNotebook(itemId, () => cancelled, !itemChanged);
     return () => {
@@ -161,6 +263,16 @@ export function StepNotebookPanel({
     }
   };
 
+  const exerciseCount = useMemo(() => countGroupedExercises(attempts), [attempts]);
+  const cleanedSummaryMd = useMemo(
+    () => (notebook ? stripLegacyPracticeMarkdown(notebook.content_md) : ""),
+    [notebook]
+  );
+  const examplesNotesMd = useMemo(
+    () => (notebook ? extractExamplesAndNotesMarkdown(notebook.content_md) : ""),
+    [notebook]
+  );
+
   if (!itemId) {
     return (
       <div className="read">
@@ -190,8 +302,35 @@ export function StepNotebookPanel({
     );
   }
 
+  const handleSelectTab = (tab: NotebookTab) => {
+    userPickedTabRef.current = true;
+    setEditing(false);
+    setActiveTab(tab);
+  };
+
   return (
     <div className="read">
+      {reviewBanner && (
+        <div
+          className="notebook-review-banner"
+          role="region"
+          aria-label="Modo revisão"
+          style={{ marginBottom: 14 }}
+        >
+          <span style={{ fontSize: 13, fontWeight: 600, color: "var(--tx, #e9ecf0)" }}>
+            Modo revisão · {reviewBanner.subitemTitle}
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ minHeight: 28, padding: "0 12px", fontSize: 12 }}
+            onClick={reviewBanner.onReturnToActive}
+          >
+            ← Voltar para {reviewBanner.activeSubitemTitle || "aula ativa"}
+          </button>
+        </div>
+      )}
+
       <div
         style={{
           display: "flex",
@@ -271,7 +410,7 @@ export function StepNotebookPanel({
       </div>
 
       {notebook.file_path && (
-        <div className="path-bar" style={{ marginBottom: 16 }}>
+        <div className="path-bar" style={{ marginBottom: 14 }}>
           <span title={notebook.file_path}>{notebook.file_path}</span>
           <button
             type="button"
@@ -287,208 +426,41 @@ export function StepNotebookPanel({
         </div>
       )}
 
-      {attempts.length > 0 && (() => {
-        const mistakeCount = attempts.filter(
-          (a) => a.outcome === "incorrect" || a.outcome === "partial"
-        ).length;
-        // list_attempts retorna mais recente primeiro; preservar ordem e pegar as 12 mais recentes
-        const visibleAttempts = (
-          attemptFilter === "mistakes"
-            ? attempts.filter((a) => a.outcome === "incorrect" || a.outcome === "partial")
-            : attempts
-        ).slice(0, 12);
-
-        return (
-          <section
-            className="attempts-strip"
-            aria-label="Tentativas registradas neste passo"
-          >
-            <div
-              className="attempts-strip-head"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 8,
-                flexWrap: "wrap",
-              }}
-            >
-              <span className="eyebrow">
-                Tentativas registradas neste passo ({attempts.length})
-              </span>
-              {mistakeCount > 0 && (
-                <div className="seg" role="group" aria-label="Filtrar tentativas">
-                  <button
-                    type="button"
-                    aria-pressed={attemptFilter === "all"}
-                    onClick={() => setAttemptFilter("all")}
-                    style={{ minHeight: 24, padding: "0 8px", fontSize: 11 }}
-                  >
-                    Todas ({attempts.length})
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={attemptFilter === "mistakes"}
-                    onClick={() => setAttemptFilter("mistakes")}
-                    style={{ minHeight: 24, padding: "0 8px", fontSize: 11 }}
-                  >
-                    Erros / parciais ({mistakeCount})
-                  </button>
-                </div>
-              )}
-            </div>
-            <div className="attempts-list">
-              {visibleAttempts.map((att) => {
-                const hasDetails =
-                  Boolean(att.response_text?.trim()) ||
-                  Boolean(att.thinking_draft?.trim()) ||
-                  (att.rubric_results && att.rubric_results.length > 0);
-
-                return (
-                  <details
-                    key={att.id}
-                    className="attempt-details"
-                    style={{
-                      border: "1px solid var(--line, #252b35)",
-                      borderRadius: 8,
-                      background: "var(--bg, #0a0c0f)",
-                      padding: "6px 10px",
-                    }}
-                  >
-                    <summary
-                      className="attempt-row"
-                      style={{
-                        cursor: hasDetails ? "pointer" : "default",
-                        listStyle: "none",
-                        border: 0,
-                        padding: 0,
-                        background: "transparent",
-                      }}
-                    >
-                      <span className="badge-mono">
-                        {KIND_LABEL[att.task_kind] ?? att.task_kind}
-                      </span>
-                      <span
-                        className={`badge-mono ${
-                          att.outcome === "correct"
-                            ? "is-ok"
-                            : att.outcome === "incorrect"
-                            ? "is-err"
-                            : ""
-                        }`}
-                      >
-                        {OUTCOME_LABEL[att.outcome] ?? att.outcome}
-                      </span>
-                      <span className="mono attempt-meta">v{att.revision_number}</span>
-                      <span className="mono attempt-meta">
-                        dicas: {att.hints_used}
-                      </span>
-                      {att.runner_passed !== null && att.runner_passed !== undefined && (
-                        <span
-                          className={`badge-mono ${att.runner_passed ? "is-ok" : "is-err"}`}
-                        >
-                          runner: {att.runner_passed ? "ok" : "falhou"}
-                        </span>
-                      )}
-                      {att.prompt_summary && (
-                        <span className="attempt-summary" title={att.prompt_summary}>
-                          {att.prompt_summary}
-                        </span>
-                      )}
-                      {hasDetails && (
-                        <span
-                          className="mono"
-                          style={{
-                            marginLeft: "auto",
-                            fontSize: 11,
-                            color: "var(--mu, #8d96a3)",
-                            flex: "none",
-                          }}
-                        >
-                          ver detalhes ▾
-                        </span>
-                      )}
-                    </summary>
-
-                    {hasDetails && (
-                      <div
-                        style={{
-                          marginTop: 10,
-                          paddingTop: 10,
-                          borderTop: "1px solid var(--line, #252b35)",
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: 10,
-                        }}
-                      >
-                        {att.rubric_results && att.rubric_results.length > 0 && (
-                          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                            <span className="eyebrow">Avaliação (acertos e ajustes)</span>
-                            {att.rubric_results.map((r, rIdx) => (
-                              <div
-                                key={`${att.id}-r-${rIdx}`}
-                                style={{
-                                  fontSize: 12.5,
-                                  lineHeight: 1.45,
-                                  color: r.met
-                                    ? "var(--ac, #c8f25b)"
-                                    : "var(--f, #ff8f70)",
-                                }}
-                              >
-                                <strong>{r.met ? "✓" : "✕"}</strong> {r.criterion}
-                                {r.note ? (
-                                  <span style={{ color: "var(--mu, #8d96a3)" }}>
-                                    {" "}
-                                    — {r.note}
-                                  </span>
-                                ) : null}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {att.thinking_draft?.trim() && (
-                          <div style={{ fontSize: 12, color: "var(--mu, #8d96a3)" }}>
-                            <strong style={{ color: "var(--tx, #e9ecf0)" }}>
-                              Seu raciocínio:
-                            </strong>{" "}
-                            {att.thinking_draft}
-                          </div>
-                        )}
-
-                        {att.response_text?.trim() && (
-                          <div>
-                            <span className="eyebrow" style={{ display: "block", marginBottom: 4 }}>
-                              Sua resposta / código enviado
-                            </span>
-                            <pre
-                              className="mono"
-                              style={{
-                                margin: 0,
-                                padding: "10px 12px",
-                                borderRadius: 8,
-                                background: "var(--s1, #11141a)",
-                                border: "1px solid var(--line, #252b35)",
-                                fontSize: 12,
-                                lineHeight: 1.5,
-                                color: "var(--tx, #e9ecf0)",
-                                overflowX: "auto",
-                                whiteSpace: "pre-wrap",
-                              }}
-                            >
-                              {att.response_text}
-                            </pre>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </details>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })()}
+      {/* 3-Tab Navigation */}
+      <div
+        className="notebook-tabs"
+        role="tablist"
+        aria-label="Seções do caderno do passo"
+        style={{ marginBottom: 16 }}
+      >
+        <button
+          type="button"
+          role="tab"
+          className={`notebook-tab${activeTab === "practice" && !editing ? " active" : ""}`}
+          aria-selected={activeTab === "practice" && !editing}
+          onClick={() => handleSelectTab("practice")}
+        >
+          Prática &amp; Q&amp;A ({exerciseCount})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className={`notebook-tab${activeTab === "summary" && !editing ? " active" : ""}`}
+          aria-selected={activeTab === "summary" && !editing}
+          onClick={() => handleSelectTab("summary")}
+        >
+          Resumo &amp; Conceitos
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className={`notebook-tab${activeTab === "notes" && !editing ? " active" : ""}`}
+          aria-selected={activeTab === "notes" && !editing}
+          onClick={() => handleSelectTab("notes")}
+        >
+          Exemplos &amp; Notas
+        </button>
+      </div>
 
       {editing ? (
         <textarea
@@ -501,7 +473,17 @@ export function StepNotebookPanel({
             setSaveState("dirty");
           }}
         />
-      ) : (
+      ) : activeTab === "practice" ? (
+        <StepPracticeTimeline
+          attempts={attempts}
+          subitems={subitems}
+          initialSubitemFilter={filterSubitemId}
+          onFilterSubitemChange={(id) => {
+            if (!id) onClearFilterSubitem?.();
+          }}
+          onReviewMistakesInChat={onReviewMistakesInChat}
+        />
+      ) : activeTab === "summary" ? (
         <div
           style={{
             border: "1px solid var(--line, #252b35)",
@@ -526,7 +508,42 @@ export function StepNotebookPanel({
               Sincronizar agora.
             </p>
           )}
-          <MarkdownRenderer content={notebook.content_md} className="prose" />
+          <MarkdownRenderer content={cleanedSummaryMd} className="prose" />
+        </div>
+      ) : (
+        <div
+          style={{
+            border: "1px solid var(--line, #252b35)",
+            borderRadius: 12,
+            background: "var(--s1, #11141a)",
+            padding: "20px 24px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <span className="eyebrow">Exemplos salvos &amp; anotações pessoais</span>
+            <button
+              type="button"
+              className="btn"
+              style={{ minHeight: 28, padding: "0 10px", fontSize: 12 }}
+              onClick={() => {
+                setDraft(notebook.content_md);
+                setEditing(true);
+              }}
+            >
+              Editar .md
+            </button>
+          </div>
+          {examplesNotesMd ? (
+            <MarkdownRenderer content={examplesNotesMd} className="prose" />
+          ) : (
+            <p className="hint" style={{ margin: 0, fontSize: 13 }}>
+              Nenhum exemplo salvo ou anotação pessoal ainda. Clique em Editar .md para adicionar
+              suas notas neste passo.
+            </p>
+          )}
         </div>
       )}
     </div>
