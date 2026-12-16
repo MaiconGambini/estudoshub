@@ -19,6 +19,11 @@ from app.schemas import (
     ApiKeyStatusResponse,
     AttemptCreateRequest,
     AttemptRecord,
+    ChallengeGenerateRequest,
+    ChallengeHintResponse,
+    ChallengeRunRequest,
+    ChallengeRunResponse,
+    ChallengeSaveDraftRequest,
     ChatMessage,
     CodeRunRequest,
     CodeRunResponse,
@@ -40,6 +45,7 @@ from app.schemas import (
     KnowledgeGraph,
     MarkdownUpdateRequest,
     ModelOptionOut,
+    ModuleChallengeSet,
     ObsidianSyncResponse,
     ProgressionModePatchRequest,
     PromptPreviewRequest,
@@ -71,6 +77,15 @@ from app.schemas import (
     SubitemPlacementRequest,
     SubitemSessionResponse,
     TutorConfig,
+)
+from app.services.challenge_service import (
+    generate_module_challenges,
+    load_challenge_set,
+    reveal_next_hint,
+    run_or_submit_challenge_problem,
+    sanitize_challenge_set_for_client,
+    save_problem_draft,
+    skip_module_challenge,
 )
 from app.services.code_runner import detect_runner_capabilities, run_code_sandbox
 from app.services.course_builder import (
@@ -1554,17 +1569,20 @@ async def stream_chat(slug: str, session_id: str, req: StreamChatRequest) -> Str
 
         completed_subitem_payload: dict[str, Any] | None = None
         unlocked_subitem_payload: dict[str, Any] | None = None
+        unlocked_challenge_payload: dict[str, Any] | None = None
         if scoped_subitem_id and previous_subitem_status != "mastered":
             try:
                 after_study = storage.get_study(slug)
             except Exception:
                 after_study = None
             if after_study is not None:
+                completed_item = None
                 completed_item_id = None
                 completed_sub = None
                 for item in after_study.roadmap_items:
                     for sub in item.subitems:
                         if sub.id == scoped_subitem_id:
+                            completed_item = item
                             completed_item_id, completed_sub = item.id, sub
                             break
                     if completed_sub is not None:
@@ -1587,6 +1605,16 @@ async def stream_chat(slug: str, session_id: str, req: StreamChatRequest) -> Str
                             "item_id": next_item.id,
                             "session_id": next_sub.session_id,
                         }
+                    if (
+                        completed_item is not None
+                        and completed_item.challenge_summary is not None
+                        and completed_item.challenge_summary.status not in ("locked", "completed", "skipped")
+                        and all(sub.status == "mastered" for sub in completed_item.subitems)
+                    ):
+                        unlocked_challenge_payload = {
+                            "item_id": completed_item.id,
+                            "item_title": completed_item.title,
+                        }
 
         if not had_error:
             due_reviews_count = 0
@@ -1606,6 +1634,7 @@ async def stream_chat(slug: str, session_id: str, req: StreamChatRequest) -> Str
                     "due_reviews_count": due_reviews_count,
                     "completed_subitem": completed_subitem_payload,
                     "unlocked_subitem": unlocked_subitem_payload,
+                    "unlocked_challenge": unlocked_challenge_payload,
                 },
             )
 
@@ -1840,3 +1869,105 @@ def get_study_attachment(slug: str, filename: str) -> FileResponse:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return FileResponse(path=str(path), media_type=media_type)
+
+
+# ── V5: Module Coding Challenges (Arena / Desafio do Módulo) ────────────────
+
+
+@app.get("/api/studies/{slug}/challenges/{item_id}", response_model=ModuleChallengeSet)
+def get_module_challenge(slug: str, item_id: str) -> ModuleChallengeSet:
+    storage = get_storage()
+    try:
+        storage.get_study(slug)
+        cset = load_challenge_set(storage, slug, item_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if cset is None:
+        raise HTTPException(status_code=404, detail=f"Challenge set not generated yet: {item_id}")
+    return sanitize_challenge_set_for_client(cset)
+
+
+@app.post(
+    "/api/studies/{slug}/challenges/{item_id}/generate",
+    response_model=ModuleChallengeSet,
+)
+async def generate_module_challenge_endpoint(
+    slug: str, item_id: str, req: ChallengeGenerateRequest
+) -> ModuleChallengeSet:
+    try:
+        return await generate_module_challenges(
+            get_storage(), get_registry(), slug, item_id, req
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/studies/{slug}/challenges/{item_id}/problems/{problem_id}/run",
+    response_model=ChallengeRunResponse,
+)
+async def run_module_challenge_problem(
+    slug: str, item_id: str, problem_id: str, req: ChallengeRunRequest
+) -> ChallengeRunResponse:
+    try:
+        return await run_or_submit_challenge_problem(
+            get_storage(), get_registry(), slug, item_id, problem_id, req
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/studies/{slug}/challenges/{item_id}/problems/{problem_id}/hint",
+    response_model=ChallengeHintResponse,
+)
+def reveal_challenge_hint(
+    slug: str, item_id: str, problem_id: str
+) -> ChallengeHintResponse:
+    try:
+        return reveal_next_hint(get_storage(), slug, item_id, problem_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.put(
+    "/api/studies/{slug}/challenges/{item_id}/problems/{problem_id}/draft",
+    response_model=ModuleChallengeSet,
+)
+def save_challenge_draft(
+    slug: str, item_id: str, problem_id: str, req: ChallengeSaveDraftRequest
+) -> ModuleChallengeSet:
+    try:
+        return save_problem_draft(get_storage(), slug, item_id, problem_id, req.code)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/studies/{slug}/challenges/{item_id}/skip")
+def skip_module_challenge_endpoint(slug: str, item_id: str) -> dict[str, Any]:
+    try:
+        cset, unlocked = skip_module_challenge(get_storage(), slug, item_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "challenge_set": cset.model_dump(mode="json"),
+        "unlocked_next_module": unlocked,
+    }
