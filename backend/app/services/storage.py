@@ -39,6 +39,10 @@ from app.schemas import (
     SubitemSessionResponse,
     TutorConfig,
 )
+from app.services.challenge_service import (
+    compute_module_challenge_summary,
+    is_challenge_eligible,
+)
 from app.services.curriculum_validator import (
     can_access_subitem,
     compute_curriculum_state,
@@ -868,19 +872,38 @@ class StorageService:
                 return False
             target_item, target_sub = units[-1]
         else:
-            if (
-                needs_move
-                and frontier[1] is None
-                and detail.active_subitem_id is not None
-                and probe_state is not None
-                and probe_state.get("lock_state") != "locked"
-            ):
-                # Frontier is a flat step but the pointer is a valid subitem: keep
-                # the learner's subitem focus (explicit advancement moves it).
-                needs_move = False
-            if not needs_move:
-                return False
-            target_item, target_sub = frontier
+            frontier_unit_id = frontier[1].id if frontier[1] is not None else frontier[0].id
+            frontier_state = (states.get(frontier_unit_id) or {}).get("lock_state")
+            if frontier_state == "locked":
+                # Frontier is gated behind a pending module coding challenge:
+                # never move the active pointer onto a locked unit.
+                if probe_state is not None and probe_state.get("lock_state") != "locked":
+                    return False
+                last_unlocked = next(
+                    (
+                        (it, sub)
+                        for it, sub in reversed(units)
+                        if (states.get(sub.id if sub is not None else it.id) or {}).get("lock_state") != "locked"
+                    ),
+                    None,
+                )
+                if last_unlocked is None:
+                    return False
+                target_item, target_sub = last_unlocked
+            else:
+                if (
+                    needs_move
+                    and frontier[1] is None
+                    and detail.active_subitem_id is not None
+                    and probe_state is not None
+                    and probe_state.get("lock_state") != "locked"
+                ):
+                    # Frontier is a flat step but the pointer is a valid subitem: keep
+                    # the learner's subitem focus (explicit advancement moves it).
+                    needs_move = False
+                if not needs_move:
+                    return False
+                target_item, target_sub = frontier
 
         new_item_id = target_item.id
         new_sub_id = target_sub.id if target_sub is not None else None
@@ -960,6 +983,9 @@ class StorageService:
             notes_md=notes_md,
             sessions=sessions,
         )
+        if is_challenge_eligible(detail):
+            for item in detail.roadmap_items:
+                item.challenge_summary = compute_module_challenge_summary(self, detail, item)
         if self._normalize_active_frontier(detail, meta):
             meta_dirty = True
         if meta_dirty:
@@ -1058,12 +1084,16 @@ class StorageService:
                     slug=slug,
                     title=meta.get("title", ""),
                     kind=meta.get("kind", "free_topic"),
+                    domain_profile=meta.get("domain_profile", "general"),
                     progression_mode=gate_mode,
                     active_item_id=meta.get("active_item_id"),
                     active_subitem_id=meta.get("active_subitem_id"),
                     unlocked_subitem_ids=[str(x) for x in (meta.get("unlocked_subitem_ids") or [])],
                     roadmap_items=items,
                 )
+                if is_challenge_eligible(gate_study):
+                    for it in gate_study.roadmap_items:
+                        it.challenge_summary = compute_module_challenge_summary(self, gate_study, it)
                 allowed, reason = can_access_subitem(gate_study, subitem_id)
                 if not allowed:
                     raise PermissionError(reason)
@@ -1138,16 +1168,45 @@ class StorageService:
             return detail, completed_info, None
 
         frontier_item, frontier_sub = frontier
-        if frontier_sub is None and frontier_item.status == "not_seen":
-            # A flat step becomes the live step as soon as it is unlocked.
-            detail = self.patch_roadmap_item(
-                slug, frontier_item.id, status="studying", status_origin="observed"
-            )
         frontier_id = _unit_identifier(frontier_item, frontier_sub)
         frontier_sub_id = frontier_sub.id if frontier_sub is not None else None
 
         meta = self._read_study_meta(slug)
         ledger = [str(x) for x in (meta.get("unlocked_subitem_ids") or [])]
+
+        if (
+            completed_info is not None
+            and is_challenge_eligible(detail)
+            and detail.progression_mode == "linear_strict"
+            and frontier_id not in ledger
+        ):
+            completed_item_id = completed_info.get("item_id")
+            if completed_item_id and frontier_item.id != completed_item_id:
+                completed_item = next(
+                    (it for it in detail.roadmap_items if it.id == completed_item_id),
+                    None,
+                )
+                if (
+                    completed_item is not None
+                    and completed_item.challenge_summary is not None
+                    and completed_item.challenge_summary.status not in ("completed", "skipped")
+                ):
+                    all_mastered = (
+                        all(s.status == "mastered" for s in completed_item.subitems)
+                        if completed_item.subitems
+                        else completed_item.status == "mastered"
+                    )
+                    if all_mastered:
+                        return detail, completed_info, None
+
+        if frontier_sub is None and frontier_item.status == "not_seen":
+            # A flat step becomes the live step as soon as it is unlocked.
+            detail = self.patch_roadmap_item(
+                slug, frontier_item.id, status="studying", status_origin="observed"
+            )
+            meta = self._read_study_meta(slug)
+            ledger = [str(x) for x in (meta.get("unlocked_subitem_ids") or [])]
+
         changed = False
         if frontier_id not in ledger:
             ledger.append(frontier_id)
@@ -1168,6 +1227,61 @@ class StorageService:
             "session_id": session_id_for_subitem(frontier_id) if frontier_sub is not None else "",
         }
         return detail, completed_info, unlocked_info
+
+    def unlock_next_module_after_challenge(
+        self, slug: str, item_id: str
+    ) -> dict[str, Any] | None:
+        """Unlock the first unit of the module following ``item_id`` after its challenge is completed or skipped."""
+        detail = self.get_study(slug)
+        item_idx = next(
+            (idx for idx, it in enumerate(detail.roadmap_items) if it.id == item_id),
+            None,
+        )
+        if item_idx is None:
+            return None
+        current_item = detail.roadmap_items[item_idx]
+        if (
+            current_item.challenge_summary is None
+            or not current_item.challenge_summary.eligible
+            or current_item.challenge_summary.status == "locked"
+        ):
+            raise PermissionError("Conclua os subtópicos do módulo antes de liberar o próximo módulo.")
+        if item_idx + 1 >= len(detail.roadmap_items):
+            return None
+
+        next_item = detail.roadmap_items[item_idx + 1]
+        next_sub = next_item.subitems[0] if next_item.subitems else None
+        next_unit_id = next_sub.id if next_sub is not None else next_item.id
+        next_sub_id = next_sub.id if next_sub is not None else None
+
+        if next_sub is None and next_item.status == "not_seen":
+            self.patch_roadmap_item(
+                slug, next_item.id, status="studying", status_origin="observed"
+            )
+
+        meta = self._read_study_meta(slug)
+        ledger = [str(x) for x in (meta.get("unlocked_subitem_ids") or [])]
+        changed = False
+        if next_unit_id not in ledger:
+            ledger.append(next_unit_id)
+            meta["unlocked_subitem_ids"] = ledger
+            changed = True
+        if (
+            meta.get("active_item_id") != next_item.id
+            or meta.get("active_subitem_id") != next_sub_id
+        ):
+            meta["active_item_id"] = next_item.id
+            meta["active_subitem_id"] = next_sub_id
+            changed = True
+        if changed:
+            self._write_study_meta(slug, meta)
+
+        return {
+            "id": next_unit_id,
+            "title": (next_sub or next_item).title,
+            "item_id": next_item.id,
+            "session_id": session_id_for_subitem(next_unit_id) if next_sub is not None else "",
+        }
 
     # ── V4: Progression Policy, Isolated Subitem Sessions & Placement ────────
 

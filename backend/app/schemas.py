@@ -220,6 +220,7 @@ class RoadmapItem(BaseModel):
     module_profile: DomainProfileId | None = None
     files: list[str] = Field(default_factory=list)
     subitems: list[RoadmapSubitem] = Field(default_factory=list)
+    challenge_summary: ModuleChallengeSummary | None = None
 
 
 class RoadmapCounts(BaseModel):
@@ -731,3 +732,131 @@ class CourseImportRequest(BaseModel):
 class CourseImportResponse(BaseModel):
     study: StudyDetail
     imported_files: int = 0
+
+
+# ── V5: Module Coding Challenges (Arena / Desafio do Módulo) ────────────────
+
+ChallengeDifficulty = Literal["easy", "medium", "hard"]
+ChallengeProblemStatus = Literal["locked", "available", "solved"]
+ModuleChallengeStatus = Literal["locked", "available", "in_progress", "completed", "skipped"]
+
+
+class ChallengeExample(BaseModel):
+    input: str
+    output: str
+    explanation: str = ""
+
+
+class ChallengeTestCase(BaseModel):
+    id: str
+    name: str
+    input_display: str
+    expected_display: str
+    stdin: str = ""
+    expected_stdout: str = ""
+    hidden: bool = False
+
+
+class ChallengeAttemptFeedback(BaseModel):
+    attempt_number: int
+    submitted_at: str
+    code: str
+    passed_all: bool
+    passed_count: int
+    total_count: int
+    stdout: str = ""
+    stderr: str = ""
+    ai_feedback: str = ""
+    test_results: list[CodeTestResult] = Field(default_factory=list)
+
+
+class ChallengeProblem(BaseModel):
+    id: str
+    difficulty: ChallengeDifficulty
+    title: str
+    statement: str
+    examples: list[ChallengeExample] = Field(default_factory=list)
+    constraints: list[str] = Field(default_factory=list)
+    hints: list[str] = Field(default_factory=list)
+    language: RunnerLanguage = "python"
+    starter_code: str = ""
+    test_cases: list[ChallengeTestCase] = Field(default_factory=list)
+    test_harness: str = ""
+    status: ChallengeProblemStatus = "locked"
+    user_code: str = ""
+    hints_revealed: int = 0
+    attempts: list[ChallengeAttemptFeedback] = Field(default_factory=list)
+
+
+class ModuleChallengeSummary(BaseModel):
+    item_id: str
+    eligible: bool = True
+    status: ModuleChallengeStatus = "locked"
+    solved_count: int = 0
+    total_count: int = 3
+    problems_status: list[ChallengeProblemStatus] = Field(
+        default_factory=lambda: ["locked", "locked", "locked"]
+    )
+    skipped: bool = False
+    generated: bool = False
+
+
+class ModuleChallengeSet(BaseModel):
+    study_slug: str
+    item_id: str
+    item_title: str
+    language: RunnerLanguage
+    status: ModuleChallengeStatus
+    skipped: bool = False
+    generated_by: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+    problems: list[ChallengeProblem] = Field(default_factory=list)
+
+
+class ChallengeGenerateRequest(BaseModel):
+    provider: ProviderId | None = None
+    model: str | None = None
+    effort: EffortLevel = "medium"
+    language: RunnerLanguage | None = None
+    force_regenerate: bool = False
+
+
+class ChallengeRunRequest(BaseModel):
+    code: str = Field(..., max_length=100_000)
+    language: RunnerLanguage | None = None
+    mode: Literal["run", "submit"] = "run"
+    provider: ProviderId | None = None
+    model: str | None = None
+    effort: EffortLevel = "medium"
+
+
+class ChallengeRunResponse(BaseModel):
+    mode: Literal["run", "submit"]
+    executed: bool
+    passed_all: bool
+    passed_count: int
+    total_count: int
+    hidden_failed: int = 0
+    stdout: str = ""
+    stderr: str = ""
+    timed_out: bool = False
+    duration_ms: int = 0
+    test_results: list[CodeTestResult] = Field(default_factory=list)
+    ai_feedback: str = ""
+    problem_status: ChallengeProblemStatus = "available"
+    challenge_status: ModuleChallengeStatus = "in_progress"
+    unlocked_next_difficulty: ChallengeDifficulty | None = None
+    unlocked_next_module: dict[str, Any] | None = None
+    challenge_set: ModuleChallengeSet
+
+
+class ChallengeHintResponse(BaseModel):
+    problem_id: str
+    hints_revealed: int
+    hint_text: str
+    total_hints: int
+
+
+class ChallengeSaveDraftRequest(BaseModel):
+    code: str = Field(..., max_length=100_000)

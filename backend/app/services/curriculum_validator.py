@@ -194,6 +194,10 @@ def compute_curriculum_state(study: StudyDetail) -> dict[str, dict[str, Any]]:
         return states
 
     ledger = _unlocked_ledger(study)
+    eligible_for_challenge = (
+        getattr(study, "domain_profile", "general") == "programming"
+        or getattr(study, "kind", "free_topic") == "local_repo"
+    )
     seen_unmastered = False
     blocking_label = ""
     for item_index, item in enumerate(study.roadmap_items):
@@ -226,37 +230,51 @@ def compute_curriculum_state(study: StudyDetail) -> dict[str, dict[str, Any]]:
                 "lock_reason": lock_reason,
                 "session_id": "",
             }
-            continue
+        else:
+            for sub_index, sub in enumerate(item.subitems):
+                label = _display_label(item_index, item, sub_index, sub)
+                if sub.status == "mastered":
+                    lock_state, lock_reason = "mastered", ""
+                elif not seen_unmastered:
+                    seen_unmastered = True
+                    blocking_label = label
+                    lock_state = (
+                        "in_progress"
+                        if sub.status in ("studying", "practicing") or sub.id == active_subitem_id
+                        else "available"
+                    )
+                    lock_reason = ""
+                elif sub.id in ledger:
+                    lock_state = (
+                        "in_progress"
+                        if sub.status in ("studying", "practicing") or sub.id == active_subitem_id
+                        else "available"
+                    )
+                    lock_reason = ""
+                else:
+                    lock_state = "locked"
+                    lock_reason = f"Conclua {blocking_label} para desbloquear {label}"
 
-        for sub_index, sub in enumerate(item.subitems):
-            label = _display_label(item_index, item, sub_index, sub)
-            if sub.status == "mastered":
-                lock_state, lock_reason = "mastered", ""
-            elif not seen_unmastered:
+                states[sub.id] = {
+                    "lock_state": lock_state,
+                    "lock_reason": lock_reason,
+                    "session_id": session_id_for_subitem(sub.id),
+                }
+
+        if (
+            not seen_unmastered
+            and eligible_for_challenge
+            and item.challenge_summary is not None
+            and item.challenge_summary.status not in ("completed", "skipped")
+            and item_index + 1 < len(study.roadmap_items)
+        ):
+            next_item = study.roadmap_items[item_index + 1]
+            first_sub = next_item.subitems[0] if next_item.subitems else None
+            first_id = first_sub.id if first_sub is not None else next_item.id
+            first_status = first_sub.status if first_sub is not None else next_item.status
+            if first_status != "mastered" and first_id not in ledger:
                 seen_unmastered = True
-                blocking_label = label
-                lock_state = (
-                    "in_progress"
-                    if sub.status in ("studying", "practicing") or sub.id == active_subitem_id
-                    else "available"
-                )
-                lock_reason = ""
-            elif sub.id in ledger:
-                lock_state = (
-                    "in_progress"
-                    if sub.status in ("studying", "practicing") or sub.id == active_subitem_id
-                    else "available"
-                )
-                lock_reason = ""
-            else:
-                lock_state = "locked"
-                lock_reason = f"Conclua {blocking_label} para desbloquear {label}"
-
-            states[sub.id] = {
-                "lock_state": lock_state,
-                "lock_reason": lock_reason,
-                "session_id": session_id_for_subitem(sub.id),
-            }
+                blocking_label = f"(ou pule) o Desafio do Módulo {_step_label(item_index, item)}"
     return states
 
 
