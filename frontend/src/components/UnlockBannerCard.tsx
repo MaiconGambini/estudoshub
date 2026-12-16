@@ -1,5 +1,6 @@
 import type {
   CompletedSubitemInfo,
+  UnlockedChallengeInfo,
   UnlockedSubitemInfo,
 } from "../types/contracts";
 
@@ -10,6 +11,8 @@ export interface UnlockBannerCardProps {
   onReviewInNotebook: (completed: CompletedSubitemInfo) => void;
   onOpenSummary?: () => void;
   onDismiss?: () => void;
+  unlockedChallenge?: UnlockedChallengeInfo | null;
+  onOpenChallenge?: (challenge: UnlockedChallengeInfo) => void;
 }
 
 export function UnlockBannerCard({
@@ -19,7 +22,11 @@ export function UnlockBannerCard({
   onReviewInNotebook,
   onOpenSummary,
   onDismiss,
+  unlockedChallenge,
+  onOpenChallenge,
 }: UnlockBannerCardProps) {
+  const showChallenge = Boolean(unlockedChallenge && !unlocked);
+
   return (
     <section
       className="unlock-banner-card"
@@ -38,6 +45,8 @@ export function UnlockBannerCard({
           <div className="unlock-banner-sub">
             {unlocked
               ? `Próximo desbloqueado: ${unlocked.title}`
+              : showChallenge && unlockedChallenge
+              ? `Próximo desbloqueado: Desafio do Módulo (${unlockedChallenge.item_title} — Easy · Medium · Hard)`
               : "Parabéns! Você concluiu o último subtópico deste estudo."}
           </div>
         </div>
@@ -69,6 +78,14 @@ export function UnlockBannerCard({
             onClick={() => onAdvance(unlocked)}
           >
             Avançar para {unlocked.title} →
+          </button>
+        ) : showChallenge && unlockedChallenge ? (
+          <button
+            type="button"
+            className="btn btn-primary unlock-banner-cta"
+            onClick={() => onOpenChallenge?.(unlockedChallenge)}
+          >
+            Ir para o Desafio do Módulo →
           </button>
         ) : (
           onOpenSummary && (

@@ -166,7 +166,7 @@ export function parseCompilerDiagnostics(
         lastMsg = `${errMatch[1]}: ${errMatch[2].trim()}`;
         continue;
       }
-      const locMatch = ln.match(/-->\s*[^:]+:(\d+):(\d+)/);
+      const locMatch = ln.match(/-->\s*.+:(\d+):(\d+)\s*$/);
       if (locMatch) {
         const lineNum = Number(locMatch[1]);
         const colNum = Number(locMatch[2]);

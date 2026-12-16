@@ -52,6 +52,7 @@ import type {
   StudyDetail,
   StudyPace,
   TutorConfig,
+  UnlockedChallengeInfo,
   UnlockedSubitemInfo,
   VoiceTone,
 } from "../types/contracts";
@@ -67,8 +68,9 @@ import { KnowledgeGraphPanel } from "../components/KnowledgeGraphPanel";
 import { SourcesPanel } from "../components/SourcesPanel";
 import { ReviewQueuePanel } from "../components/ReviewQueuePanel";
 import { SessionSummaryModal } from "../components/SessionSummaryModal";
-import { RoadmapSidebar } from "../components/RoadmapSidebar";
+import { RoadmapSidebar, stripLeadingIndex } from "../components/RoadmapSidebar";
 import { UnlockBannerCard } from "../components/UnlockBannerCard";
+import { ModuleChallengeArena } from "../components/ModuleChallengeArena";
 import type { QuizAnswerPayload } from "../components/QuizCard";
 import type { TaskSubmitPayload } from "../components/TaskChallengeCard";
 
@@ -158,7 +160,12 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
   const [selectedSnippets, setSelectedSnippets] = useState<string[]>([]);
   const [domains, setDomains] = useState<DomainProfile[]>([]);
   const [sourcesCount, setSourcesCount] = useState(0);
-  const [centerView, setCenterView] = useState<"chat" | "notebook" | "graph">("chat");
+  const [centerView, setCenterView] = useState<
+    "chat" | "notebook" | "graph" | "challenge"
+  >("chat");
+  const [activeChallengeItemId, setActiveChallengeItemId] = useState<string | null>(
+    null
+  );
   const [refreshKey, setRefreshKey] = useState(0);
   const [activeSessionId, setActiveSessionId] = useState<string>("default");
   const [carryoverSummary, setCarryoverSummary] = useState<string | null>(null);
@@ -170,6 +177,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
   const [unlockBanner, setUnlockBanner] = useState<{
     completed: CompletedSubitemInfo;
     unlocked: UnlockedSubitemInfo | null;
+    unlockedChallenge: UnlockedChallengeInfo | null;
   } | null>(null);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
   const [generatingSubguideFor, setGeneratingSubguideFor] = useState<string | null>(null);
@@ -375,6 +383,20 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
     );
   }, [study]);
 
+  const challengeItem = useMemo(() => {
+    if (!study) return null;
+    const target = activeChallengeItemId
+      ? study.roadmap_items.find((it) => it.id === activeChallengeItemId)
+      : null;
+    return target ?? activeItem ?? null;
+  }, [study, activeChallengeItemId, activeItem]);
+
+  const challengeModuleNumber = useMemo(() => {
+    if (!study || !challengeItem) return undefined;
+    const idx = study.roadmap_items.findIndex((it) => it.id === challengeItem.id);
+    return idx >= 0 ? idx + 1 : undefined;
+  }, [study, challengeItem]);
+
   const activeSnippets = useMemo(() => {
     const domId = activeItem?.module_profile ?? study?.domain_profile ?? "general";
     const dom = domains.find((d) => d.id === domId);
@@ -532,6 +554,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
               setUnlockBanner({
                 completed: payload.completed_subitem,
                 unlocked: payload.unlocked_subitem ?? null,
+                unlockedChallenge: payload.unlocked_challenge ?? null,
               });
               scrollToBottom();
             }
@@ -989,6 +1012,26 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
     setCenterView("notebook");
   };
 
+  const handleOpenChallenge = (item: RoadmapItem) => {
+    setActiveChallengeItemId(item.id);
+    setCenterView("challenge");
+  };
+
+  const handleOpenChallengeFromUnlock = (challenge: UnlockedChallengeInfo) => {
+    setUnlockBanner(null);
+    setActiveChallengeItemId(challenge.item_id);
+    setCenterView("challenge");
+  };
+
+  const handleAdvanceFromChallenge = (unlocked: UnlockedSubitemInfo | null) => {
+    if (!study) return;
+    void refreshStudyManifest(study.slug);
+    setCenterView("chat");
+    if (unlocked) {
+      void handleSelectSubitem(unlocked.item_id, unlocked.id, true);
+    }
+  };
+
   const handleToggleProgressionMode = async (mode: ProgressionMode) => {
     if (!study) return;
     try {
@@ -1017,6 +1060,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
         setUnlockBanner({
           completed: res.completed_subitem,
           unlocked: res.unlocked_subitem ?? null,
+          unlockedChallenge: null,
         });
       }
       setRefreshKey((k) => k + 1);
@@ -1218,6 +1262,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
 
   const roomClasses = [
     "room",
+    centerView === "challenge" ? "challenge-mode" : "",
     leftCollapsed ? "l-off" : "",
     rightCollapsed ? "r-off" : "",
     draggingSide ? "dragging" : "",
@@ -1517,6 +1562,14 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
           onCreateSubguide={(itemId) => void handleCreateSubguide(itemId)}
           onOpenSourceFile={(fp) => void handleOpenSourceFile(fp)}
           onRequestRoadmapProposal={() => void sendMainTurn("", "start_session", [])}
+          onOpenChallenge={handleOpenChallenge}
+          activeChallengeItemId={activeChallengeItemId}
+          onChallengeLockedClick={(_item, reason) =>
+            onToast(
+              reason ||
+                "Conclua todos os subtópicos do módulo para liberar o Desafio"
+            )
+          }
         />
 
         {/* SPLITTER ESQUERDO */}
@@ -1609,7 +1662,34 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
           </div>
 
           <div className="stage" ref={stageScrollRef}>
-            {centerView === "notebook" ? (
+            {centerView === "challenge" ? (
+              challengeItem ? (
+                <ModuleChallengeArena
+                  slug={study.slug}
+                  itemId={challengeItem.id}
+                  itemTitle={stripLeadingIndex(challengeItem.title)}
+                  moduleNumber={challengeModuleNumber}
+                  onBackToChat={() => setCenterView("chat")}
+                  onToast={onToast}
+                  onProgress={() => void refreshStudyManifest(study.slug)}
+                  onCompleteChallenge={handleAdvanceFromChallenge}
+                  onSkipChallenge={handleAdvanceFromChallenge}
+                />
+              ) : (
+                <div className="arena-empty">
+                  <p className="arena-empty-title">
+                    Escolha um módulo no roadmap para abrir o Desafio.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setCenterView("chat")}
+                  >
+                    ← Voltar para a Aula
+                  </button>
+                </div>
+              )
+            ) : centerView === "notebook" ? (
               <StepNotebookPanel
                 slug={study.slug}
                 itemId={reviewTarget?.itemId ?? activeItem?.id ?? null}
@@ -1915,6 +1995,8 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                   <UnlockBannerCard
                     completed={unlockBanner.completed}
                     unlocked={unlockBanner.unlocked}
+                    unlockedChallenge={unlockBanner.unlockedChallenge}
+                    onOpenChallenge={handleOpenChallengeFromUnlock}
                     onAdvance={(unlocked) => {
                       setUnlockBanner(null);
                       void handleSelectSubitem(unlocked.item_id, unlocked.id, true);

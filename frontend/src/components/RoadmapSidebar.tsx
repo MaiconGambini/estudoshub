@@ -35,6 +35,9 @@ export interface RoadmapSidebarProps {
   onCreateSubguide: (itemId: string) => void;
   onOpenSourceFile: (filePath: string) => void;
   onRequestRoadmapProposal: () => void;
+  onOpenChallenge?: (item: RoadmapItem) => void;
+  onChallengeLockedClick?: (item: RoadmapItem, reason?: string) => void;
+  activeChallengeItemId?: string | null;
 }
 
 /**
@@ -213,6 +216,9 @@ export function RoadmapSidebar({
   onCreateSubguide,
   onOpenSourceFile,
   onRequestRoadmapProposal,
+  onOpenChallenge,
+  onChallengeLockedClick,
+  activeChallengeItemId,
 }: RoadmapSidebarProps) {
   const [confirmingPlacementSubId, setConfirmingPlacementSubId] = useState<string | null>(null);
   const progressionMode: ProgressionMode = study.progression_mode ?? "linear_strict";
@@ -415,6 +421,19 @@ export function RoadmapSidebar({
                   const modPct = Math.round((modMastered / modTotal) * 100);
                   const cleanItemTitle = stripLeadingIndex(item.title);
                   const stepNum = String(idx + 1).padStart(2, "0");
+                  const challenge = item.challenge_summary ?? null;
+                  const challengeLocked = challenge?.status === "locked";
+                  const challengeAllSolved =
+                    Boolean(challenge) &&
+                    (challenge?.total_count ?? 0) > 0 &&
+                    (challenge?.solved_count ?? 0) >= (challenge?.total_count ?? 0);
+                  const challengeBadge = !challenge
+                    ? ""
+                    : challenge.skipped
+                    ? "Pulado"
+                    : challengeAllSolved
+                    ? `${challenge.solved_count}/${challenge.total_count} ✓`
+                    : `${challenge.solved_count}/${challenge.total_count}`;
 
                   return (
                     <div
@@ -630,6 +649,95 @@ export function RoadmapSidebar({
                                 : "+ Criar guia de subtópicos"}
                             </button>
                           ) : null}
+
+                          {challenge && challenge.eligible && (
+                            <button
+                              type="button"
+                              className={[
+                                "hi-challenge-row",
+                                challengeLocked ? "is-locked" : "",
+                                item.id === activeChallengeItemId ? "is-active" : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" ")}
+                              aria-disabled={challengeLocked ? "true" : undefined}
+                              title={
+                                challengeLocked
+                                  ? "Conclua todos os subtópicos do módulo para liberar o Desafio"
+                                  : `Desafio do Módulo · ${challengeBadge}`
+                              }
+                              onClick={() => {
+                                if (challengeLocked) {
+                                  onChallengeLockedClick?.(
+                                    item,
+                                    "Conclua todos os subtópicos do módulo para liberar o Desafio"
+                                  );
+                                  return;
+                                }
+                                onOpenChallenge?.(item);
+                              }}
+                            >
+                              <span className="hi-challenge-icon" aria-hidden="true">
+                                {challengeLocked ? (
+                                  <svg
+                                    width="15"
+                                    height="15"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                  >
+                                    <rect x="4" y="11" width="16" height="10" rx="2" />
+                                    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                                  </svg>
+                                ) : challengeAllSolved ? (
+                                  <svg
+                                    width="15"
+                                    height="15"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  >
+                                    <path d="M8 4h8v4a4 4 0 0 1-8 0V4Z" />
+                                    <path d="M8 5H5v2a3 3 0 0 0 3 3M16 5h3v2a3 3 0 0 1-3 3" />
+                                    <path d="M12 12v4M9 20h6M10 16h4" />
+                                  </svg>
+                                ) : (
+                                  <svg
+                                    width="15"
+                                    height="15"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  >
+                                    <path d="m8 6-5 6 5 6M16 6l5 6-5 6" />
+                                  </svg>
+                                )}
+                              </span>
+                              <span className="hi-challenge-label">Desafio do Módulo</span>
+                              <span className="mono hi-challenge-badge">
+                                {challengeBadge}
+                              </span>
+                              <span className="hi-challenge-dots" aria-hidden="true">
+                                {challenge.problems_status
+                                  .slice(0, 3)
+                                  .map((problemStatus, dotIdx) => (
+                                    <span
+                                      key={dotIdx}
+                                      className={`hi-challenge-dot is-${problemStatus}`}
+                                    >
+                                      {"EMH"[dotIdx] ?? ""}
+                                    </span>
+                                  ))}
+                              </span>
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
