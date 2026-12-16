@@ -121,6 +121,8 @@ def test_patch_roadmap_subitem_rollup_and_active_subitem_id(tmp_path: Path, monk
     storage.update_ai_stage(study.slug, "practicing", active_item_id="01-base", active_subitem_id="01-base--1-1")
     assert storage.get_study(study.slug).active_subitem_id == "01-base--1-1"
 
+    # Programming studies in linear_strict gate module 02 behind module 01's coding challenge
+    storage.unlock_next_module_after_challenge(study.slug, "01-base")
     switched = storage.patch_roadmap_item(study.slug, "02-own", active=True)
     assert switched.active_item_id == "02-own"
     assert switched.active_subitem_id is None
