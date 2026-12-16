@@ -138,6 +138,7 @@ export interface RoadmapItem {
   module_profile?: DomainProfileId | null;
   files: string[];
   subitems?: RoadmapSubitem[];
+  challenge_summary?: ModuleChallengeSummary | null;
 }
 
 export interface RoadmapSubitemPatchRequest {
@@ -653,4 +654,135 @@ export interface SubitemPlacementResponse {
 export interface CourseImportResponse {
   study: StudyDetail;
   imported_files: number;
+}
+
+// ─── v5: Desafio do Módulo (LeetCode-style Arena) ───────────────────────────
+
+export type ChallengeDifficulty = "easy" | "medium" | "hard";
+export type ChallengeProblemStatus = "locked" | "available" | "solved";
+export type ModuleChallengeStatus =
+  | "locked"
+  | "available"
+  | "in_progress"
+  | "completed"
+  | "skipped";
+
+export interface ChallengeExample {
+  input: string;
+  output: string;
+  explanation?: string;
+}
+
+export interface ChallengeTestCase {
+  id: string;
+  name: string;
+  input_display: string;
+  expected_display: string;
+  stdin?: string;
+  expected_stdout?: string;
+  hidden: boolean;
+}
+
+export interface ChallengeAttemptFeedback {
+  attempt_number: number;
+  submitted_at: string;
+  code: string;
+  passed_all: boolean;
+  passed_count: number;
+  total_count: number;
+  stdout: string;
+  stderr: string;
+  ai_feedback: string;
+  test_results: CodeTestResult[];
+}
+
+export interface ChallengeProblem {
+  id: string;
+  difficulty: ChallengeDifficulty;
+  title: string;
+  statement: string;
+  examples: ChallengeExample[];
+  constraints: string[];
+  hints: string[];
+  language: RunnerLanguage;
+  starter_code: string;
+  test_cases: ChallengeTestCase[];
+  test_harness?: string;
+  status: ChallengeProblemStatus;
+  user_code: string;
+  hints_revealed: number;
+  attempts: ChallengeAttemptFeedback[];
+}
+
+export interface ModuleChallengeSummary {
+  item_id: string;
+  eligible: boolean;
+  status: ModuleChallengeStatus;
+  solved_count: number;
+  total_count: number;
+  problems_status: ChallengeProblemStatus[];
+  skipped: boolean;
+  generated: boolean;
+}
+
+export interface ModuleChallengeSet {
+  study_slug: string;
+  item_id: string;
+  item_title: string;
+  language: RunnerLanguage;
+  status: ModuleChallengeStatus;
+  skipped: boolean;
+  generated_by?: string;
+  created_at?: string;
+  updated_at?: string;
+  problems: ChallengeProblem[];
+}
+
+export interface UnlockedChallengeInfo {
+  item_id: string;
+  item_title: string;
+}
+
+export interface ChallengeGenerateRequest {
+  force_regenerate?: boolean;
+  provider?: ProviderId | null;
+  model?: string | null;
+  effort?: EffortLevel;
+  language?: RunnerLanguage | null;
+}
+
+export interface ChallengeRunRequest {
+  code: string;
+  language?: RunnerLanguage | null;
+  mode?: "run" | "submit";
+  provider?: ProviderId | null;
+  model?: string | null;
+  effort?: EffortLevel;
+}
+
+export interface ChallengeRunResponse {
+  mode: "run" | "submit";
+  executed: boolean;
+  passed_all: boolean;
+  passed_count: number;
+  total_count: number;
+  hidden_failed: number;
+  stdout: string;
+  stderr: string;
+  timed_out: boolean;
+  duration_ms: number;
+  test_results: CodeTestResult[];
+  ai_feedback: string;
+  problem_status: ChallengeProblemStatus;
+  challenge_status: ModuleChallengeStatus;
+  unlocked_next_difficulty?: ChallengeDifficulty | null;
+  unlocked_next_module?: UnlockedSubitemInfo | null;
+  challenge_set: ModuleChallengeSet;
+}
+
+export interface ChallengeHintResponse {
+  problem_id: string;
+  hints_revealed: number;
+  hint_text: string;
+  total_hints: number;
 }

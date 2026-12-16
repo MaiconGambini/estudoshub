@@ -3,6 +3,10 @@ import type {
   ApiKeyStatusResponse,
   AttemptCreateRequest,
   AttemptRecord,
+  ChallengeGenerateRequest,
+  ChallengeHintResponse,
+  ChallengeRunRequest,
+  ChallengeRunResponse,
   CodeRunRequest,
   CodeRunResponse,
   CompletedSubitemInfo,
@@ -18,6 +22,7 @@ import type {
   KnowledgeGraph,
   MemoryObserveResponse,
   ModelOption,
+  ModuleChallengeSet,
   ObsidianSyncResponse,
   ProgressionMode,
   PromptPreviewRequest,
@@ -46,6 +51,7 @@ import type {
   SubitemPlacementResponse,
   SubitemSessionResponse,
   TutorConfig,
+  UnlockedChallengeInfo,
   UnlockedSubitemInfo,
 } from "../types/contracts";
 
@@ -435,6 +441,7 @@ export interface StreamDonePayload {
   due_reviews_count?: number;
   completed_subitem?: CompletedSubitemInfo | null;
   unlocked_subitem?: UnlockedSubitemInfo | null;
+  unlocked_challenge?: UnlockedChallengeInfo | null;
 }
 
 export interface StreamHandlers {
@@ -729,4 +736,87 @@ export async function importCourseZip(
 
 export function getExportCourseUrl(slug: string): string {
   return `/api/studies/${encodeURIComponent(slug)}/export-course`;
+}
+
+// ─── v5: Desafio do Módulo (Arena estilo LeetCode) ──────────────────────────
+
+function challengeBase(slug: string, itemId: string): string {
+  return `/api/studies/${encodeURIComponent(slug)}/challenges/${encodeURIComponent(itemId)}`;
+}
+
+export async function getModuleChallenge(
+  slug: string,
+  itemId: string
+): Promise<ModuleChallengeSet | null> {
+  try {
+    return await requestJson<ModuleChallengeSet>(challengeBase(slug, itemId));
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+export async function generateModuleChallenge(
+  slug: string,
+  itemId: string,
+  body: ChallengeGenerateRequest = {}
+): Promise<ModuleChallengeSet> {
+  return requestJson(`${challengeBase(slug, itemId)}/generate`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function runChallengeProblem(
+  slug: string,
+  itemId: string,
+  problemId: string,
+  body: ChallengeRunRequest
+): Promise<ChallengeRunResponse> {
+  return requestJson(
+    `${challengeBase(slug, itemId)}/problems/${encodeURIComponent(problemId)}/run`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export async function revealChallengeHint(
+  slug: string,
+  itemId: string,
+  problemId: string
+): Promise<ChallengeHintResponse> {
+  return requestJson(
+    `${challengeBase(slug, itemId)}/problems/${encodeURIComponent(problemId)}/hint`,
+    { method: "POST", body: JSON.stringify({}) }
+  );
+}
+
+export async function saveChallengeDraft(
+  slug: string,
+  itemId: string,
+  problemId: string,
+  code: string
+): Promise<ModuleChallengeSet> {
+  return requestJson(
+    `${challengeBase(slug, itemId)}/problems/${encodeURIComponent(problemId)}/draft`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ code }),
+    }
+  );
+}
+
+export async function skipModuleChallenge(
+  slug: string,
+  itemId: string
+): Promise<{
+  challenge_set: ModuleChallengeSet;
+  unlocked_next_module?: UnlockedSubitemInfo | null;
+}> {
+  return requestJson(`${challengeBase(slug, itemId)}/skip`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
 }
