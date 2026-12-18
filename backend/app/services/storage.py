@@ -14,11 +14,15 @@ from app.schemas import (
     AiStage,
     AttemptRecord,
     ChatMessage,
+    CheatsheetModule,
+    CheatsheetSubtopic,
     DomainStatus,
     ImageAttachment,
     KnowledgeEdge,
     KnowledgeGraph,
     KnowledgeNode,
+    LearnedCard,
+    LearnedCardSource,
     ProgressionMode,
     ReviewItem,
     ReviewQueueResponse,
@@ -32,6 +36,7 @@ from app.schemas import (
     SourceRecord,
     StatusOrigin,
     StepNotebook,
+    StudyCheatsheetResponse,
     StudyCreateRequest,
     StudyDetail,
     StudyFileInfo,
@@ -523,6 +528,71 @@ def render_step_notebook_template(title: str) -> str:
         "## Prática (Erros e Dúvidas)\n\n"
         "## Evidências e Próxima Revisão\n"
     )
+
+
+_DECORATIVE_EMOJI_RE = re.compile(
+    r"[\U0001F300-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\uFE00-\uFE0F\u200D]+"
+)
+_CONVERSATIONAL_CONCEPT_RE = re.compile(
+    r"^(?:"
+    r"sua vez|sua v\d+|feedback|pista|dica|"
+    r"o que voc[eê] acertou|o que fechou|"
+    r"onde (?:ficou vago|diverge|errou|o c[oó]digo trava|ainda falta)|"
+    r"previs[aã]o leve|por que acontece|"
+    r"os \d+ (?:pontos|ajustes)|ajustes?|fechamento|[uú]ltimo check|"
+    r"hora de escrever|bora\b|opa\b|massa\b|perfeito\b|excelente\b|"
+    r"boa pergunta|mandou bem|vamos validar|pr[oó]ximo passo|resumo r[aá]pido|item \d+\b"
+    r")",
+    re.IGNORECASE,
+)
+_SHELL_NOISE_RE = re.compile(
+    r"(?:^PS\s+[A-Z]:|Mode\s+LastWriteTime|Cargo\.toml|^[d-][a-z-]{4,5}\s+\d{2}/\d{2}/\d{4})",
+    re.IGNORECASE,
+)
+_GREETING_TEXT_RE = re.compile(
+    r"^(?:oi\b|ol[aá]\b|bom te ver|mandou bem|boa(?:[!.,\s]|$)|perfeito(?:[!.,\s]|$)|"
+    r"bora\b|excelente(?:[!.,\s]|$)|show(?:[!.,\s]|$)|beleza(?:[!.,\s]|$)|tudo bem)",
+    re.IGNORECASE,
+)
+
+
+def _clean_concept_heading(raw: str) -> str:
+    cleaned = _DECORATIVE_EMOJI_RE.sub("", (raw or "").strip())
+    cleaned = re.sub(r"^\d+[\.)]\s*", "", cleaned.strip())
+    cleaned = cleaned.strip("*_•—:- \t")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if cleaned.count("`") % 2 == 1:
+        last_bt = cleaned.rfind("`")
+        if last_bt != -1:
+            before = cleaned[:last_bt].rstrip(" ,;:-(")
+            after = cleaned[last_bt + 1 :].strip()
+            if before and (not after or len(after) <= 40):
+                cleaned = before
+            else:
+                cleaned = cleaned.replace("`", "")
+    return cleaned.strip("*_ \t")
+
+
+def _is_clean_concept_heading(heading: str) -> bool:
+    if not heading or len(heading) < 4 or len(heading) > 100:
+        return False
+    if _CONVERSATIONAL_CONCEPT_RE.match(heading):
+        return False
+    if _SHELL_NOISE_RE.search(heading):
+        return False
+    if _GREETING_TEXT_RE.match(heading):
+        return False
+    if not any(ch.isalpha() for ch in heading):
+        return False
+    if heading.endswith("?") or heading.endswith("!"):
+        return False
+    return True
+
+
+def _strip_subitem_prefix(title: str) -> str:
+    cleaned = _DECORATIVE_EMOJI_RE.sub("", (title or "").strip())
+    cleaned = re.sub(r"^\d+(?:\.\d+)*\s*[·:.\-–—]\s*", "", cleaned).strip()
+    return cleaned or title.strip()
 
 
 def _extract_step_concepts_and_evidence(content_md: str) -> tuple[list[str], int]:
@@ -1902,12 +1972,23 @@ class StorageService:
         seen_node_ids: set[str] = set()
 
         prev_step_id: str | None = None
+        learned_cards = self.list_learned_cards(slug)
+        cards_by_step: dict[str, list[LearnedCard]] = {}
+        for card in learned_cards:
+            cards_by_step.setdefault(card.step_id, []).append(card)
+
         for item in items:
             spath = self._step_path(slug, item.id)
-            concepts: list[str] = []
+            raw_concepts: list[str] = []
             evidence_count = 0
             if spath.exists():
-                concepts, evidence_count = _extract_step_concepts_and_evidence(spath.read_text(encoding="utf-8"))
+                raw_concepts, evidence_count = _extract_step_concepts_and_evidence(spath.read_text(encoding="utf-8"))
+            concepts = [
+                cleaned
+                for raw_c in raw_concepts
+                for cleaned in [_clean_concept_heading(raw_c)]
+                if _is_clean_concept_heading(cleaned)
+            ]
 
             step_origin: StatusOrigin = origins.get(item.id, "initial")
             nodes.append(
@@ -1951,8 +2032,41 @@ class StorageService:
                     edges.append(KnowledgeEdge(from_id=prev_sub_id, to_id=sub_node_id, relation="next_subitem"))
                 prev_sub_id = sub_node_id
 
+            step_cards = cards_by_step.get(item.id, [])
+            card_concept_norms: set[str] = set()
+            for card in step_cards:
+                card_concept_norms.add(slugify(card.concept))
+                concept_slug = slugify(card.concept)[:48]
+                concept_id = f"concept-{slugify(card.subitem_id)[:24]}-{concept_slug}"[:64]
+                if concept_id in seen_node_ids:
+                    concept_id = f"concept-{item.id}-{concept_slug}"[:64]
+                if concept_id not in seen_node_ids:
+                    seen_node_ids.add(concept_id)
+                    parent_ref = card.subitem_id if card.subitem_id in seen_node_ids else item.id
+                    nodes.append(
+                        KnowledgeNode(
+                            id=concept_id,
+                            label=card.concept,
+                            kind="concept",
+                            step_id=item.id,
+                            parent_id=parent_ref,
+                            status="mastered",
+                            status_origin="observed",
+                            evidence_count=max(1, len(card.evidence_attempt_ids)),
+                            one_liner=card.one_liner,
+                            mental_model=card.mental_model,
+                            example=card.example,
+                            example_language=card.example_language,
+                            gotcha=card.gotcha,
+                            tags=list(card.tags),
+                        )
+                    )
+                    edges.append(KnowledgeEdge(from_id=parent_ref, to_id=concept_id, relation="parte de"))
+
             for concept_text in concepts:
                 concept_slug = slugify(concept_text)[:48]
+                if not concept_slug or concept_slug in card_concept_norms:
+                    continue
                 concept_id = f"concept-{concept_slug}"
                 if concept_id in seen_node_ids:
                     concept_id = f"concept-{item.id}-{concept_slug}"[:64]
@@ -2001,6 +2115,324 @@ class StorageService:
             elif rtype == "edge":
                 edges.append(KnowledgeEdge.model_validate(rec))
         return KnowledgeGraph(nodes=nodes, edges=edges, file_path=str(kpath.resolve()))
+
+    # --- LearnedCards (learned_cards.json) & Study Cheatsheet ---
+
+    def _learned_cards_path(self, slug: str) -> Path:
+        return self._study_dir(slug) / "learned_cards.json"
+
+    def list_learned_cards(self, slug: str) -> list[LearnedCard]:
+        self._read_study_meta(slug)
+        cpath = self._learned_cards_path(slug)
+        if not cpath.exists():
+            return []
+        try:
+            raw = json.loads(cpath.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return []
+        if not isinstance(raw, list):
+            return []
+        cards: list[LearnedCard] = []
+        for entry in raw:
+            if isinstance(entry, dict):
+                try:
+                    cards.append(LearnedCard.model_validate(entry))
+                except Exception:
+                    continue
+        return cards
+
+    def _write_learned_cards(self, slug: str, cards: list[LearnedCard]) -> None:
+        cpath = self._learned_cards_path(slug)
+        tmp = cpath.with_name(f"learned_cards.json.tmp.{uuid4().hex[:8]}")
+        payload = [card.model_dump(mode="json") for card in cards]
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, cpath)
+
+    def _upsert_learned_card_in_list(
+        self,
+        existing: list[LearnedCard],
+        card: LearnedCard,
+    ) -> list[LearnedCard]:
+        key = (card.subitem_id, slugify(card.concept))
+        out = list(existing)
+        for idx, cur in enumerate(out):
+            if (cur.subitem_id, slugify(cur.concept)) == key:
+                merged_ev = list(dict.fromkeys([*cur.evidence_attempt_ids, *card.evidence_attempt_ids]))
+                prefer_new = card.source in ("takeaway_block", "drill_pass", "manual") or cur.source == "fallback"
+                updated = LearnedCard(
+                    id=cur.id,
+                    subitem_id=cur.subitem_id,
+                    step_id=card.step_id or cur.step_id,
+                    concept=card.concept if prefer_new and card.concept else cur.concept,
+                    one_liner=card.one_liner if (prefer_new and card.one_liner) or not cur.one_liner else cur.one_liner,
+                    mental_model=card.mental_model or cur.mental_model,
+                    example=card.example or cur.example,
+                    example_language=card.example_language or cur.example_language,
+                    gotcha=card.gotcha or cur.gotcha,
+                    tags=card.tags or cur.tags,
+                    source=card.source if prefer_new else cur.source,
+                    mastered_at=cur.mastered_at or card.mastered_at or utc_now_iso(),
+                    evidence_attempt_ids=merged_ev,
+                )
+                out[idx] = updated
+                return out
+        out.append(card)
+        return out
+
+    def apply_takeaway_blocks(
+        self,
+        slug: str,
+        assistant_text: str,
+        item_id: str | None = None,
+        subitem_id: str | None = None,
+        source: LearnedCardSource = "takeaway_block",
+        evidence_attempt_ids: list[str] | None = None,
+    ) -> list[LearnedCard]:
+        parsed_blocks = parse_takeaway_blocks(assistant_text)
+        if not parsed_blocks:
+            return []
+
+        study = self.get_study(slug)
+        resolved_sub_id = subitem_id or study.active_subitem_id or ""
+        resolved_item_id = item_id or study.active_item_id or ""
+        if resolved_sub_id and not resolved_item_id:
+            for it in study.roadmap_items:
+                if any(sub.id == resolved_sub_id for sub in it.subitems):
+                    resolved_item_id = it.id
+                    break
+        if not resolved_item_id and study.roadmap_items:
+            resolved_item_id = study.roadmap_items[0].id
+        if not resolved_sub_id and resolved_item_id:
+            parent_item = next((it for it in study.roadmap_items if it.id == resolved_item_id), None)
+            if parent_item and parent_item.subitems:
+                resolved_sub_id = parent_item.subitems[0].id
+
+        cards = self.list_learned_cards(slug)
+        upserted: list[LearnedCard] = []
+        now_iso = utc_now_iso()
+        ev_ids = list(evidence_attempt_ids or [])
+
+        for block in parsed_blocks:
+            concept = block.get("concept", "").strip() or "Conceito"
+            one_liner = block.get("one_liner", "").strip() or concept
+            card_id = f"card-{slugify(resolved_sub_id or resolved_item_id)[:24]}-{slugify(concept)[:32]}"[:64]
+            card = LearnedCard(
+                id=card_id,
+                subitem_id=resolved_sub_id,
+                step_id=resolved_item_id,
+                concept=concept,
+                one_liner=one_liner,
+                mental_model=block.get("mental_model", "").strip(),
+                example=block.get("example", "").strip(),
+                example_language=block.get("example_language", "").strip(),
+                gotcha=block.get("gotcha", "").strip(),
+                tags=list(block.get("tags") or []),
+                source=source,
+                mastered_at=now_iso,
+                evidence_attempt_ids=ev_ids,
+            )
+            cards = self._upsert_learned_card_in_list(cards, card)
+            upserted.append(card)
+
+        self._write_learned_cards(slug, cards)
+        self.rebuild_knowledge_graph(slug)
+        return upserted
+
+    def _synthesize_fallback_card(
+        self,
+        study: StudyDetail,
+        item: RoadmapItem,
+        sub: RoadmapSubitem,
+        attempts: list[AttemptRecord],
+        step_concepts: list[str] | None = None,
+        attempt_id: str = "",
+    ) -> LearnedCard:
+        concept = _strip_subitem_prefix(sub.title)
+        sub_attempts = [
+            att
+            for att in attempts
+            if att.item_id == item.id and att.subitem_id in (sub.id, None) and att.outcome == "correct"
+        ]
+        if attempt_id:
+            exact = [att for att in attempts if att.id == attempt_id]
+            if exact:
+                sub_attempts = exact + [a for a in sub_attempts if a.id != attempt_id]
+
+        met_criteria: list[str] = []
+        example = ""
+        example_language = ""
+        evidence_ids: list[str] = [attempt_id] if attempt_id else []
+
+        for att in sub_attempts:
+            if att.id and att.id not in evidence_ids:
+                evidence_ids.append(att.id)
+            for res in att.rubric_results:
+                crit = (res.criterion or "").strip()
+                if res.met and crit and _is_clean_concept_heading(crit) and crit not in met_criteria:
+                    met_criteria.append(crit)
+            if not example and (att.response_text or "").strip():
+                resp = att.response_text.strip()
+                if "```" in resp:
+                    fence_m = re.search(r"```([a-zA-Z0-9_+-]*)\n(.*?)```", resp, re.DOTALL)
+                    if fence_m:
+                        example_language = fence_m.group(1).strip().lower()
+                        example = fence_m.group(2).strip()[:400]
+                elif att.task_kind in ("code_full", "code_drill", "debug_drill", "parsons"):
+                    example = resp[:400]
+
+        clean_concepts = [
+            c for c in (step_concepts or [])
+            if _is_clean_concept_heading(_clean_concept_heading(c))
+        ]
+        if met_criteria:
+            one_liner = "; ".join(met_criteria[:2])
+        elif clean_concepts:
+            one_liner = f"Conceito dominado em {item.title}: {clean_concepts[0]}."
+        else:
+            one_liner = f"Domínio verificado em {concept} ({item.title})."
+
+        card_id = f"card-{slugify(sub.id)[:24]}-{slugify(concept)[:32]}"[:64]
+        return LearnedCard(
+            id=card_id,
+            subitem_id=sub.id,
+            step_id=item.id,
+            concept=concept,
+            one_liner=one_liner,
+            mental_model="",
+            example=example,
+            example_language=example_language,
+            gotcha="",
+            tags=[],
+            source="fallback",
+            mastered_at=utc_now_iso(),
+            evidence_attempt_ids=[eid for eid in evidence_ids if eid],
+        )
+
+    def ensure_fallback_learned_card(
+        self,
+        slug: str,
+        item_id: str,
+        subitem_id: str,
+        attempt_id: str = "",
+    ) -> LearnedCard | None:
+        cards = self.list_learned_cards(slug)
+        if any(c.subitem_id == subitem_id for c in cards):
+            return None
+
+        study = self.get_study(slug)
+        item = next((it for it in study.roadmap_items if it.id == item_id), None)
+        if item is None:
+            return None
+        sub = next((s for s in item.subitems if s.id == subitem_id), None)
+        if sub is None:
+            return None
+
+        attempts = self.list_attempts(slug, item_id=item_id, limit=30)
+        spath = self._step_path(slug, item_id)
+        step_concepts: list[str] = []
+        if spath.exists():
+            raw_c, _ = _extract_step_concepts_and_evidence(spath.read_text(encoding="utf-8"))
+            step_concepts = [
+                cleaned
+                for rc in raw_c
+                for cleaned in [_clean_concept_heading(rc)]
+                if _is_clean_concept_heading(cleaned)
+            ]
+
+        card = self._synthesize_fallback_card(
+            study=study,
+            item=item,
+            sub=sub,
+            attempts=attempts,
+            step_concepts=step_concepts,
+            attempt_id=attempt_id,
+        )
+        cards = self._upsert_learned_card_in_list(cards, card)
+        self._write_learned_cards(slug, cards)
+        self.rebuild_knowledge_graph(slug)
+        return card
+
+    def get_study_cheatsheet(self, slug: str) -> StudyCheatsheetResponse:
+        study = self.get_study(slug)
+        persisted = self.list_learned_cards(slug)
+        cards_by_sub: dict[str, list[LearnedCard]] = {}
+        for card in persisted:
+            cards_by_sub.setdefault(card.subitem_id, []).append(card)
+
+        all_attempts: list[AttemptRecord] | None = None
+        modules: list[CheatsheetModule] = []
+        total_cards = 0
+        mastered_subtopics = 0
+        total_subtopics = 0
+
+        for item in study.roadmap_items:
+            subtopics: list[CheatsheetSubtopic] = []
+            step_concepts: list[str] | None = None
+            item_mastered = 0
+
+            for sub in item.subitems:
+                total_subtopics += 1
+                if sub.status == "mastered":
+                    item_mastered += 1
+                    mastered_subtopics += 1
+
+                sub_cards = list(cards_by_sub.get(sub.id, []))
+                if not sub_cards and sub.status == "mastered":
+                    if all_attempts is None:
+                        all_attempts = self.list_attempts(slug, limit=200)
+                    if step_concepts is None:
+                        spath = self._step_path(slug, item.id)
+                        if spath.exists():
+                            raw_c, _ = _extract_step_concepts_and_evidence(spath.read_text(encoding="utf-8"))
+                            step_concepts = [
+                                cleaned
+                                for rc in raw_c
+                                for cleaned in [_clean_concept_heading(rc)]
+                                if _is_clean_concept_heading(cleaned)
+                            ]
+                        else:
+                            step_concepts = []
+                    sub_cards = [
+                        self._synthesize_fallback_card(
+                            study=study,
+                            item=item,
+                            sub=sub,
+                            attempts=all_attempts,
+                            step_concepts=step_concepts,
+                        )
+                    ]
+
+                total_cards += len(sub_cards)
+                subtopics.append(
+                    CheatsheetSubtopic(
+                        subitem_id=sub.id,
+                        title=sub.title,
+                        status=sub.status,
+                        cards=sub_cards,
+                    )
+                )
+
+            modules.append(
+                CheatsheetModule(
+                    step_id=item.id,
+                    title=item.title,
+                    status=item.status,
+                    mastered_count=item_mastered,
+                    total_count=len(item.subitems),
+                    subtopics=subtopics,
+                )
+            )
+
+        return StudyCheatsheetResponse(
+            study_slug=study.slug,
+            study_title=study.title,
+            domain_profile=study.domain_profile,
+            total_cards=total_cards,
+            mastered_subtopics=mastered_subtopics,
+            total_subtopics=total_subtopics,
+            generated_at=utc_now_iso(),
+            modules=modules,
+        )
 
     # --- Sessions ---
 
@@ -2411,6 +2843,147 @@ class StorageService:
                     )
                     break
         return found
+
+
+_TAKEAWAY_BLOCK_RE = re.compile(
+    r"^[ \t]*:::takeaway\s*\r?\n(.*?)\r?\n[ \t]*:::[ \t]*$",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def parse_takeaway_blocks(text: str) -> list[dict[str, Any]]:
+    """Parse ``:::takeaway`` blocks into structured card dicts.
+
+    Supports YAML-style block scalars (``|`` / ``|-``) for ``example``/``code_snippet``,
+    single-line key:value fields, and ``tags: [a, b]`` or bullet lists.
+    """
+    if not text:
+        return []
+
+    results: list[dict[str, Any]] = []
+    alias_to_canonical = {
+        "concept": "concept",
+        "topic": "concept",
+        "one_liner": "one_liner",
+        "one-liner": "one_liner",
+        "summary": "one_liner",
+        "resumo": "one_liner",
+        "mental_model": "mental_model",
+        "example": "example",
+        "code_snippet": "example",
+        "snippet": "example",
+        "code": "example",
+        "example_language": "example_language",
+        "language": "example_language",
+        "gotcha": "gotcha",
+        "armadilha": "gotcha",
+        "tags": "tags",
+    }
+    known_keys = set(alias_to_canonical.keys())
+
+    for match in _TAKEAWAY_BLOCK_RE.finditer(text):
+        raw_block = match.group(1)
+        lines = raw_block.splitlines()
+        parsed: dict[str, Any] = {
+            "concept": "",
+            "one_liner": "",
+            "mental_model": "",
+            "example": "",
+            "example_language": "",
+            "gotcha": "",
+            "tags": [],
+        }
+        i = 0
+        while i < len(lines):
+            raw_line = lines[i]
+            stripped = raw_line.strip()
+            if not stripped:
+                i += 1
+                continue
+            if ":" not in stripped:
+                i += 1
+                continue
+
+            k, v = stripped.split(":", 1)
+            key = k.strip().lower()
+            if key not in known_keys:
+                i += 1
+                continue
+            canonical = alias_to_canonical[key]
+            val = v.strip()
+
+            if canonical != "tags" and val in ("|", "|-", "|+", ">", ">-", ">+"):
+                is_folded = val.startswith(">")
+                block_lines: list[str] = []
+                i += 1
+                base_indent: int | None = None
+                while i < len(lines):
+                    nxt = lines[i]
+                    nxt_stripped = nxt.strip()
+                    if nxt_stripped and not nxt[0].isspace() and ":" in nxt_stripped:
+                        maybe_k = nxt_stripped.split(":", 1)[0].strip().lower()
+                        if maybe_k in known_keys:
+                            break
+                    if nxt_stripped:
+                        indent = len(nxt) - len(nxt.lstrip(" \t"))
+                        if base_indent is None:
+                            base_indent = indent
+                        block_lines.append(nxt[base_indent:] if len(nxt) >= base_indent else nxt_stripped)
+                    else:
+                        block_lines.append("")
+                    i += 1
+                while block_lines and not block_lines[-1].strip():
+                    block_lines.pop()
+                if is_folded:
+                    joined = " ".join(ln.strip() for ln in block_lines if ln.strip()).strip()
+                else:
+                    joined = "\n".join(block_lines).strip()
+                if canonical == "concept":
+                    joined = _clean_concept_heading(joined) or joined
+                parsed[canonical] = joined
+                continue
+
+            if canonical == "tags":
+                if val.startswith("[") and val.endswith("]"):
+                    inner = val[1:-1]
+                    parsed["tags"] = [
+                        t.strip().strip('"').strip("'")
+                        for t in inner.split(",")
+                        if t.strip().strip('"').strip("'")
+                    ]
+                elif val:
+                    parsed["tags"] = [
+                        t.strip().strip('"').strip("'")
+                        for t in val.split(",")
+                        if t.strip().strip('"').strip("'")
+                    ]
+                else:
+                    tags_list: list[str] = []
+                    i += 1
+                    while i < len(lines):
+                        nxt_st = lines[i].strip()
+                        if nxt_st.startswith("- "):
+                            tag_val = nxt_st[2:].strip().strip('"').strip("'")
+                            if tag_val:
+                                tags_list.append(tag_val)
+                            i += 1
+                        else:
+                            break
+                    parsed["tags"] = tags_list
+                    continue
+                i += 1
+                continue
+
+            clean_val = val.strip().strip('"').strip("'")
+            if canonical == "concept":
+                clean_val = _clean_concept_heading(clean_val) or clean_val
+            parsed[canonical] = clean_val
+            i += 1
+
+        if parsed["concept"] or parsed["one_liner"]:
+            results.append(parsed)
+
+    return results
 
 
 _PROGRESS_BLOCK_RE = re.compile(r":::progress\s*\r?\n(.*?)\r?\n:::", re.DOTALL)
