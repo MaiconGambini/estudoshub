@@ -11,6 +11,7 @@ import {
   getRunnerCapabilities,
   getSession,
   getStudy,
+  getStudyCheatsheet,
   getSubitemSession,
   observeMemory,
   passSubitemPlacement,
@@ -19,6 +20,7 @@ import {
   previewPrompt,
   readSourceFile,
   runCodeSandbox,
+  runSubitemDrill,
   saveConfig,
   saveMemoryMd,
   saveNotesMd,
@@ -29,6 +31,7 @@ import {
   updateRoadmapItem,
   uploadAttachment,
 } from "../lib/apiClient";
+import { shouldShowLessonNextChips } from "../lib/lessonTurn";
 import type {
   AiStage,
   ChatMessage,
@@ -49,8 +52,11 @@ import type {
   RunnerCapability,
   SideMessage,
   StreamAction,
+  StudyCheatsheetResponse,
   StudyDetail,
   StudyPace,
+  SubitemDrillRunRequest,
+  SubitemDrillRunResponse,
   TutorConfig,
   UnlockedChallengeInfo,
   UnlockedSubitemInfo,
@@ -71,6 +77,8 @@ import { SessionSummaryModal } from "../components/SessionSummaryModal";
 import { RoadmapSidebar, stripLeadingIndex } from "../components/RoadmapSidebar";
 import { UnlockBannerCard } from "../components/UnlockBannerCard";
 import { ModuleChallengeArena } from "../components/ModuleChallengeArena";
+import { CheatsheetPanel } from "../components/CheatsheetPanel";
+import { PracticalStudioPane } from "../components/PracticalStudioPane";
 import type { QuizAnswerPayload } from "../components/QuizCard";
 import type { TaskSubmitPayload } from "../components/TaskChallengeCard";
 
@@ -97,10 +105,11 @@ const EFFORT_LABEL: Record<EffortLevel, string> = {
   ultra: "Ultra",
 };
 
-// Precision Dark (EstudosHub): cor por estágio do tutor.
+// Precision Dark (EstudosHub): cor por estágio do tutor. Lime fica reservado
+// para dominado e CTA principal; explicar = estudando (azul).
 const STAGE_COLOR: Record<AiStage, string> = {
-  probing: "var(--p, #78afff)",
-  explaining: "var(--ac, #c8f25b)",
+  probing: "var(--mu, #8d96a3)",
+  explaining: "var(--p, #78afff)",
   practicing: "var(--c, #f4be57)",
 };
 
@@ -118,6 +127,27 @@ function clampStoredWidth(val: unknown, fallback: number, min: number): number {
   return Math.round(Math.max(min, Math.min(MAX_COL, val)));
 }
 
+const STUDIO_SPLIT_STORAGE_KEY = "extudos:studio-split:v1";
+
+function readStoredStudioSplit(): boolean | null {
+  try {
+    const raw = localStorage.getItem(STUDIO_SPLIT_STORAGE_KEY);
+    if (raw === "1" || raw === "true") return true;
+    if (raw === "0" || raw === "false") return false;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function persistStudioSplit(on: boolean) {
+  try {
+    localStorage.setItem(STUDIO_SPLIT_STORAGE_KEY, on ? "1" : "0");
+  } catch {
+    // ignore storage errors
+  }
+}
+
 type EnrichedQuizPayload = QuizAnswerPayload & {
   taskId?: string;
   quizOptions?: string[];
@@ -132,6 +162,27 @@ type CheckpointSubmitMeta = {
   revisionNumber?: number;
   criteria?: string[];
 };
+
+function formatMessageTime(iso?: string | null): string {
+  if (!iso) return "";
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+function detectMessageActivityBadge(
+  content: string
+): { label: string; tone: "drill" | "quiz" | "checkpoint" | "takeaway" } | null {
+  if (/:::takeaway\b/i.test(content)) return { label: "★ Resumo-chave", tone: "takeaway" };
+  if (/:::task\b/i.test(content)) return { label: "⚡ Exercício", tone: "drill" };
+  if (/:::quiz\b/i.test(content)) return { label: "✓ Quiz", tone: "quiz" };
+  if (/:::checkpoint\b/i.test(content)) return { label: "✎ Checkpoint", tone: "checkpoint" };
+  return null;
+}
 
 export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps) {
   const [study, setStudy] = useState<StudyDetail | null>(null);
@@ -163,6 +214,9 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
   const [centerView, setCenterView] = useState<
     "chat" | "notebook" | "graph" | "challenge"
   >("chat");
+  const [studioSplit, setStudioSplit] = useState<boolean>(
+    () => readStoredStudioSplit() ?? false
+  );
   const [activeChallengeItemId, setActiveChallengeItemId] = useState<string | null>(
     null
   );
@@ -221,8 +275,10 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
     null
   );
 
-  // Direita: abas, side-chat, fontes, memória, arquivos e revisões
-  const [rightTab, setRightTab] = useState<"chat" | "sources" | "memory" | "files" | "reviews">("chat");
+  // Direita: abas, cola (o que aprendi), side-chat, fontes, memória, arquivos e revisões
+  const [rightTab, setRightTab] = useState<"cola" | "chat" | "sources" | "memory" | "files" | "reviews">("cola");
+  const [cheatsheet, setCheatsheet] = useState<StudyCheatsheetResponse | null>(null);
+  const [loadingCheatsheet, setLoadingCheatsheet] = useState(false);
   const [runnerCapabilities, setRunnerCapabilities] = useState<RunnerCapability[]>([]);
   const [reviewQueue, setReviewQueue] = useState<ReviewQueueResponse | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -247,21 +303,65 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
   const [promptPreview, setPromptPreview] = useState<PromptPreviewResponse | null>(null);
   const [loadingPrompt, setLoadingPrompt] = useState(false);
 
+  const refreshCheatsheet = useCallback(async (studySlug: string) => {
+    setLoadingCheatsheet(true);
+    try {
+      const data = await getStudyCheatsheet(studySlug);
+      setCheatsheet(data);
+    } catch {
+      // keep previous cheatsheet on transient failure
+    } finally {
+      setLoadingCheatsheet(false);
+    }
+  }, []);
+
   const loadRoom = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const [studyData, sessionData, providersData, cfgData, domainsData, runnerData, reviewsData] =
-        await Promise.all([
-          getStudy(slug),
-          getSession(slug, "default"),
-          getProviders(),
-          getConfig(),
-          getDomains().catch(() => ({ domains: [] as DomainProfile[] })),
-          getRunnerCapabilities().catch(() => ({ capabilities: [] as RunnerCapability[], sandbox_mode: "none" })),
-          getReviewQueue(slug).catch(() => null),
-        ]);
+      const [
+        studyData,
+        sessionData,
+        providersData,
+        cfgData,
+        domainsData,
+        runnerData,
+        reviewsData,
+        cheatsheetData,
+      ] = await Promise.all([
+        getStudy(slug),
+        getSession(slug, "default"),
+        getProviders(),
+        getConfig(),
+        getDomains().catch(() => ({ domains: [] as DomainProfile[] })),
+        getRunnerCapabilities().catch(() => ({
+          capabilities: [] as RunnerCapability[],
+          sandbox_mode: "none",
+        })),
+        getReviewQueue(slug).catch(() => null),
+        getStudyCheatsheet(slug).catch(() => null),
+      ]);
       setStudy(studyData);
+      if (readStoredStudioSplit() === null) {
+        const programmingStudy =
+          studyData.domain_profile === "programming" ||
+          studyData.kind === "local_repo";
+        const autoSplit =
+          programmingStudy &&
+          typeof window !== "undefined" &&
+          window.innerWidth >= 1280;
+        setStudioSplit(autoSplit);
+        if (autoSplit && typeof window !== "undefined" && window.innerWidth < 1680) {
+          setRightCollapsed(true);
+        }
+      } else if (
+        readStoredStudioSplit() === true &&
+        typeof window !== "undefined" &&
+        window.innerWidth < 1680
+      ) {
+        setRightCollapsed(true);
+      }
+      setCheatsheet(cheatsheetData);
       setRoadmapDraft(studyData.roadmap_md);
       setMemoryDraft(studyData.memory_md);
       setMemorySaveState("saved");
@@ -546,6 +646,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
             }
             setStreamingText("");
             void refreshStudyManifest(study.slug);
+            void refreshCheatsheet(study.slug);
             void getReviewQueue(study.slug)
               .then(setReviewQueue)
               .catch(() => {});
@@ -1056,6 +1157,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
         score_note: "Placement pass",
       });
       setStudy(res.study);
+      void refreshCheatsheet(study.slug);
       if (res.completed_subitem) {
         setUnlockBanner({
           completed: res.completed_subitem,
@@ -1272,9 +1374,51 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
 
   const obsidianConfigured = Boolean(config?.obsidian_vault_path?.trim());
 
+  const chatStudioSplit = centerView === "chat" && studioSplit;
+  const showLessonChips =
+    !isStreaming && centerView === "chat" && !unlockBanner && shouldShowLessonNextChips(messages);
+  const handleToggleStudioSplit = () => {
+    const next = !studioSplit;
+    setStudioSplit(next);
+    persistStudioSplit(next);
+    if (next && typeof window !== "undefined" && window.innerWidth < 1600) {
+      setRightCollapsed(true);
+    }
+  };
+
+  const runDrillSubitemId = study.active_subitem_id ?? null;
+  const handleRunDrillForActive = runDrillSubitemId
+    ? async (payload: SubitemDrillRunRequest): Promise<SubitemDrillRunResponse> => {
+        const res = await runSubitemDrill(study.slug, runDrillSubitemId, payload);
+        if (res.auto_mastered) {
+          void refreshStudyManifest(study.slug);
+          void refreshCheatsheet(study.slug);
+          setRefreshKey((k) => k + 1);
+          if (res.completed_subitem) {
+            const ch = res.unlocked_challenge as
+              | { item_id: string; item_title?: string; title?: string }
+              | null
+              | undefined;
+            setUnlockBanner({
+              completed: res.completed_subitem,
+              unlocked: res.unlocked_subitem ?? null,
+              unlockedChallenge: ch
+                ? {
+                    item_id: ch.item_id,
+                    item_title: ch.item_title || ch.title || "",
+                  }
+                : null,
+            });
+          }
+          onToast("Testes aprovados! Subtópico dominado.");
+        }
+        return res;
+      }
+    : undefined;
+
   // Composer Precision Dark: alternador segmentado + snippets na faixa de controle.
   const segBtnStyle = (on: boolean): React.CSSProperties =>
-    on ? { background: "var(--s3, #222934)", color: "var(--ac, #c8f25b)" } : {};
+    on ? { background: "var(--s3, #222934)", color: "var(--tx, #e9ecf0)" } : {};
 
   const composerModeSeg = (
     <div
@@ -1340,8 +1484,8 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
               style={{
                 fontFamily: MONO_FONT,
                 borderRadius: 8,
-                borderColor: active ? "var(--ac, #c8f25b)" : undefined,
-                color: active ? "var(--ac, #c8f25b)" : undefined,
+                borderColor: active ? "var(--line-max, #424c5c)" : undefined,
+                color: active ? "var(--tx, #e9ecf0)" : undefined,
               }}
               onClick={() =>
                 setSelectedSnippets((prev) =>
@@ -1592,7 +1736,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
         />
 
         {/* CENTRO: Conversa, Caderno do Passo & Mapa/Grafo */}
-        <main className="center">
+        <main className={`center${chatStudioSplit ? " eh-studio-split" : ""}`}>
           <div className="center-tabs">
             <div className="seg" role="tablist" aria-label="Vista central">
               <button
@@ -1624,6 +1768,21 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
               </button>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              {centerView === "chat" && (
+                <button
+                  type="button"
+                  className={`eh-studio-toggle${studioSplit ? " is-active" : ""}`}
+                  aria-pressed={studioSplit}
+                  title={
+                    studioSplit
+                      ? "Fechar Estúdio Split"
+                      : "Abrir Estúdio Prático ao lado da aula"
+                  }
+                  onClick={handleToggleStudioSplit}
+                >
+                  ◫ Estúdio Split
+                </button>
+              )}
               {study.kind === "course" && (
                 <>
                   <span className="tag" style={{ fontSize: 11 }}>
@@ -1661,7 +1820,10 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
             </div>
           </div>
 
-          <div className="stage" ref={stageScrollRef}>
+          <div
+            className={`stage${chatStudioSplit ? " eh-studio-chat-col" : ""}`}
+            ref={stageScrollRef}
+          >
             {centerView === "challenge" ? (
               challengeItem ? (
                 <ModuleChallengeArena
@@ -1727,6 +1889,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
             ) : centerView === "graph" ? (
               <KnowledgeGraphPanel
                 slug={study.slug}
+                cheatsheet={cheatsheet}
                 activeItemId={activeItem?.id ?? null}
                 activeSubitemId={study.active_subitem_id ?? null}
                 refreshKey={refreshKey}
@@ -1748,7 +1911,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                   <b>{activeItem ? activeItem.title : study.title}</b>
                   {activeSubitem && (
                     <div className="stage-subtopic-pill" title={activeSubitem.title}>
-                      <span className="mono" style={{ fontSize: 10.5, color: "var(--ac)" }}>
+                      <span className="mono" style={{ fontSize: 10.5, color: "var(--mu)" }}>
                         Foco
                       </span>
                       <span>{activeSubitem.title}</span>
@@ -1782,9 +1945,9 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                       Sessão pronta para começar
                     </p>
                     <p className="hint" style={{ margin: 0 }}>
-                      Clique no botão abaixo para o tutor iniciar este subtópico, ou digite
-                      uma pergunta / use um dos atalhos rápidos abaixo do campo (como
-                      &ldquo;+ Analogia&rdquo; ou &ldquo;Me testa agora&rdquo;).
+                      Clique para receber a aula visual completa deste subtópico (modelo mental,
+                      diagrama, exemplos passo a passo e armadilhas) antes de partir para a
+                      prática.
                     </p>
                   </div>
                   <div>
@@ -1800,30 +1963,56 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
               )}
 
               <div className="thread">
-                {messages.map((m, msgIdx) => {
-                  const nextMsg = messages[msgIdx + 1];
-                  const nextUserMessage =
-                    nextMsg && nextMsg.role === "user"
-                      ? { content: nextMsg.content, thinking_draft: nextMsg.thinking_draft }
-                      : null;
-                  return (
-                  <div
-                    key={m.id}
-                    className={`msg ${m.role === "user" ? "me" : ""}`}
-                  >
-                    <div className={`av ${m.role === "user" ? "me" : "ai"}`}>
-                      {m.role === "user" ? "EU" : "IA"}
-                    </div>
-                    <div>
-                      <div className="who">
-                        <span>{m.role === "user" ? "Você" : "Tutor"}</span>
-                        {m.model && (
-                          <span className="mono">
-                            · {m.model}
-                            {m.effort ? ` (${EFFORT_LABEL[m.effort] ?? m.effort})` : ""}
-                          </span>
+                {(() => {
+                  let userTurnCount = 0;
+                  return messages.map((m, msgIdx) => {
+                    const nextMsg = messages[msgIdx + 1];
+                    const nextUserMessage =
+                      nextMsg && nextMsg.role === "user"
+                        ? { content: nextMsg.content, thinking_draft: nextMsg.thinking_draft }
+                        : null;
+                    const isUser = m.role === "user";
+                    if (isUser) userTurnCount += 1;
+                    const currentTurn = userTurnCount;
+                    const msgTime = formatMessageTime(m.created_at);
+                    const isAttemptMsg = isUser && m.content.trim().startsWith("[Tentativa ");
+                    const activityBadge = !isUser ? detectMessageActivityBadge(m.content) : null;
+                    return (
+                      <div key={m.id} className="eh-msg-group">
+                        {isUser && (
+                          <div
+                            className="eh-turn-divider"
+                            role="separator"
+                            aria-label={`${isAttemptMsg ? "Tentativa" : "Pergunta"} ${currentTurn}`}
+                          >
+                            <span className="eh-turn-pill">
+                              {isAttemptMsg ? `Tentativa #${currentTurn}` : `Pergunta #${currentTurn}`}
+                              {msgTime ? ` · ${msgTime}` : ""}
+                            </span>
+                          </div>
                         )}
-                      </div>
+                        <div className={`msg ${isUser ? "me" : "ai"}`}>
+                          <div className={`av ${isUser ? "me" : "ai"}`}>
+                            {isUser ? "EU" : "IA"}
+                          </div>
+                          <div>
+                            <div className="who">
+                              <span>{isUser ? "Você" : "Tutor"}</span>
+                              {m.model && (
+                                <span className="mono">
+                                  · {m.model}
+                                  {m.effort ? ` (${EFFORT_LABEL[m.effort] ?? m.effort})` : ""}
+                                </span>
+                              )}
+                              {!isUser && msgTime && (
+                                <span className="mono eh-msg-time">· {msgTime}</span>
+                              )}
+                              {activityBadge && (
+                                <span className={`eh-msg-activity-badge tone-${activityBadge.tone}`}>
+                                  {activityBadge.label}
+                                </span>
+                              )}
+                            </div>
 
                       {m.thinking_draft && (
                         <details className="draft">
@@ -1933,6 +2122,7 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                           }}
                           onSubmitTask={(payload) => void handleSubmitTask(payload)}
                           onRunCode={(payload) => runCodeSandbox(payload)}
+                          onRunDrill={handleRunDrillForActive}
                           onRequestNudge={(ctx, thinking) =>
                             void sendMainTurn(
                               `Preciso de uma dica sobre: ${ctx}`,
@@ -1963,10 +2153,12 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                           ))}
                         </div>
                       )}
-                    </div>
-                  </div>
-                  );
-                })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
 
                 {isStreaming && (
                   <div className="msg">
@@ -2069,6 +2261,35 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
                   e.target.value = "";
                 }}
               />
+
+              {showLessonChips && (
+                <div className="eh-lesson-next-chips" role="group" aria-label="Próximo passo da aula">
+                  <button
+                    type="button"
+                    className="eh-lesson-chip is-primary"
+                    onClick={() =>
+                      void sendMainTurn(
+                        "Entendi a explicação, bora praticar! Começa com um exercício bem fácil (aquecimento).",
+                        "chat"
+                      )
+                    }
+                  >
+                    Entendi, bora praticar →
+                  </button>
+                  <button
+                    type="button"
+                    className="eh-lesson-chip"
+                    onClick={() =>
+                      void sendMainTurn(
+                        "Me explica de novo com outro exemplo prático e mais um diagrama visual.",
+                        "chat"
+                      )
+                    }
+                  >
+                    Outro exemplo / diagrama
+                  </button>
+                </div>
+              )}
 
               {composerCodeMode ? (
                 <div className="composer-code-shell">
@@ -2281,6 +2502,26 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
             </div>
           </div>
           )}
+
+          {chatStudioSplit && (
+            <div className="eh-studio-work-col">
+              <PracticalStudioPane
+                study={study}
+                activeItem={activeItem}
+                activeSubitem={activeSubitem}
+                messages={messages}
+                cheatsheet={cheatsheet}
+                runnerCapabilities={runnerCapabilities}
+                disabled={isStreaming}
+                onRunCode={(payload) => runCodeSandbox(payload)}
+                onRunDrill={handleRunDrillForActive}
+                onSendToTutor={(promptText) => void sendMainTurn(promptText, "chat")}
+                onJumpToSubtopic={(itemId, subitemId) => {
+                  void handleSelectSubitem(itemId, subitemId);
+                }}
+              />
+            </div>
+          )}
         </main>
 
         {/* SPLITTER DIREITO */}
@@ -2328,9 +2569,19 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
             </span>
           </div>
 
-          <span className="rail-hint">Side-chat & Memória</span>
+          <span className="rail-hint">Cola & Side-chat</span>
 
           <div className="tabs" role="tablist" aria-label="Painel lateral">
+            <button
+              role="tab"
+              aria-selected={rightTab === "cola"}
+              onClick={() => {
+                setRightTab("cola");
+                void refreshCheatsheet(study.slug);
+              }}
+            >
+              Cola{(cheatsheet?.total_cards ?? 0) > 0 ? ` (${cheatsheet?.total_cards})` : ""}
+            </button>
             <button
               role="tab"
               aria-selected={rightTab === "chat"}
@@ -2375,6 +2626,20 @@ export function StudyRoomView({ slug, onBackToHub, onToast }: StudyRoomViewProps
           </div>
 
           <div className="col-body">
+            {rightTab === "cola" && (
+              <section className="pane" role="tabpanel">
+                <CheatsheetPanel
+                  cheatsheet={cheatsheet}
+                  loading={loadingCheatsheet}
+                  activeItemId={activeItem?.id ?? null}
+                  activeSubitemId={study.active_subitem_id ?? null}
+                  onRefresh={() => void refreshCheatsheet(study.slug)}
+                  onJumpToSubtopic={(itemId, subitemId) => {
+                    void handleSelectSubitem(itemId, subitemId);
+                  }}
+                />
+              </section>
+            )}
             {rightTab === "chat" && (
               <section className="pane" role="tabpanel">
                 <p className="hint" style={{ margin: 0 }}>
