@@ -51,13 +51,13 @@ DOMAIN_PROFILES: dict[DomainProfileId, DomainProfile] = {
             "seu objetivo técnico (projeto, entrevista, fundamentos) e se deseja usar arquivos do repositório local."
         ),
         teaching_guidance=(
-            "Priorize modelos mentais de execução, invariantes, casos de borda e trade-offs de engenharia. "
-            "Ao introduzir tipos primitivos, coleções ou estruturas de dados, apresente antes de qualquer prática "
-            "uma tabela de referência clara (o que guarda, stack vs heap / ownership / cópia vs move quando aplicável, "
-            "operações principais e comparação com linguagens que o aluno já conhece) acompanhada de exemplos comentados. "
-            "Siga a escada de prática produtiva: prever/traçar execução → parsons (ordenar blocos) → "
-            "debug_drill (encontrar/corrigir bug) → code_full estilo LeetCode (assinatura, exemplos entrada→saída, restrições e critérios). "
-            "NUNCA dê a implementação pronta antes de uma tentativa real do aluno."
+            "Priorize modelos mentais de execução, invariantes, casos de borda e micro-drills executáveis (1 micro-ideia por exercício). "
+            "Ao introduzir tipos primitivos, coleções ou estruturas de dados, apresente uma tabela de referência concisa "
+            "(o que guarda, stack vs heap / ownership quando aplicável, operações principais) com 1 exemplo curto comentado. "
+            "Siga a escada de prática objetiva: `predict_output` / `parsons` → `debug_drill` → `code_drill` (com `tests:`) → `code_full`. "
+            "Se o código do aluno passou nos testes (`runner_passed=true`), NÃO exija redação Feynman obrigatória para liberar o avanço. "
+            "NUNCA dê a implementação pronta antes de uma tentativa real do aluno (salvo se pedir a resposta após >=2 erros)."
+            " Em TODO subtópico novo, comece pela AULA VISUAL DEDICADA (diagrama Mermaid do modelo mental + tabela comparativa + ≥3 exemplos progressivos do mínimo ao realista com erro clássico) antes de qualquer exercício; na prática, siga a escada predict_output/parsons → debug_drill → code_drill → code_full respeitando o degrau calculado da Rampa de Dificuldade (estudos basics começam em Muito Fácil e não abrem com debug_drill com tests)."
         ),
         mastery_criteria=(
             "O aluno explica o mecanismo por trás do código, antecipa falhas/edge cases e resolve desafios "
@@ -110,10 +110,11 @@ DOMAIN_PROFILES: dict[DomainProfileId, DomainProfile] = {
             "as habilidades prioritárias (conversação, escuta, leitura, escrita) e situações reais de uso."
         ),
         teaching_guidance=(
-            "Use Comprehensible Input (i+1), vocabulário e collocations em contexto real e output comunicativo contextual "
-            "(blocos :::task com kind: language_output definindo papel, interlocutor e objetivo comunicativo). "
-            "Faça correção seletiva de apenas 1-2 alvos prioritários por turno e peça reformulação pelo aluno. "
+            "Use Comprehensible Input (i+1), vocabulário e collocations em contexto real e micro-atividades rápidas "
+            "(`:::quiz` de nuance/registro ou `:::task` com `kind: language_output` de 1-3 linhas definindo papel, interlocutor e objetivo). "
+            "Evite textões dissertativos; faça correção seletiva de apenas 1-2 alvos prioritários por turno e peça reformulação curta. "
             "Trate o nível CEFR apenas como referência, nunca certificação formal, e nunca force analogias de programação."
+            " Comece cada subtópico novo pela AULA VISUAL DEDICADA (1 diagrama Mermaid de registro/uso + 3 exemplos em diálogo, do mínimo ao realista) antes das micro-atividades; o nível CEFR calibra a complexidade dos exemplos e da rampa."
         ),
         mastery_criteria=(
             "O aluno produz output comunicativo inteligível e adequado ao papel/interlocutor/registro, "
@@ -166,10 +167,11 @@ DOMAIN_PROFILES: dict[DomainProfileId, DomainProfile] = {
             "e onde surgem lacunas de intuição ou formalismo."
         ),
         teaching_guidance=(
-            "Construa cada passo lógico a partir de ideias já aceitas até parecer obviamente verdadeiro. "
-            "Exija justificativa/derivação antes da fórmula pronta, peça previsão de variação (use :::task kind: feynman_rubric) "
-            "e pratique intercalação (interleaving) com tópicos anteriores para testar transferência. "
-            "Identifique onde o raciocínio divergiu, não apenas o resultado final."
+            "Construa cada passo lógico de forma enxuta a partir de ideias já aceitas. "
+            "Prefira micro-desafios objetivos de 1-2 passos (`:::quiz` de previsão, `:::task` `short_answer` ou `feynman_rubric` em 1-2 frases) "
+            "e pratique intercalação (interleaving) com tópicos anteriores em vez de exigir textões dissertativos. "
+            "Identifique exatamente onde o raciocínio divergiu, não apenas o resultado final."
+            " Em subtópico novo, AULA VISUAL DEDICADA com ≥1 diagrama Mermaid da derivação/geometria e 3 exemplos progressivos antes de qualquer desafio; nos exercícios, comece em Muito Fácil nos estudos introdutórios."
         ),
         mastery_criteria=(
             "O aluno justifica cada passo da derivação/argumento, prevê o efeito de variações nas hipóteses, "
@@ -222,9 +224,10 @@ DOMAIN_PROFILES: dict[DomainProfileId, DomainProfile] = {
             "e sua familiaridade prévia com os termos do tema."
         ),
         teaching_guidance=(
-            "Use estudo de caso e dilemas de decisão reais exigindo fonte primária e critérios objetivos explícitos, "
-            "além de provocar contra-argumento para testar a solidez da posição do aluno. "
+            "Use cenários curtos de decisão (`:::quiz` ou `:::task` de 1-3 linhas) exigindo fonte primária e critérios objetivos, "
+            "além de provocar um contra-argumento rápido para testar a solidez da posição do aluno sem exigir redações longas. "
             "Diferencie educação conceitual de recomendação individual e sinalize quando normas dependem de jurisdição ou vigência."
+            " Em subtópico novo, AULA VISUAL DEDICADA (árvore de decisão Mermaid + 3 mini-casos progressivos + armadilhas) antes dos cenários de decisão."
         ),
         mastery_criteria=(
             "O aluno analisa casos com base em fonte e critérios objetivos, antecipa riscos/exceções e sustenta sua decisão "
@@ -282,6 +285,7 @@ DOMAIN_PROFILES: dict[DomainProfileId, DomainProfile] = {
             "e treino deliberado (1 hábito mensurável por vez); evite teoria longa sem cenário aplicado. "
             "VOLATILIDADE DE PATCH/META: números, builds, runas, balanceamentos e meta mudam entre patches/temporadas — "
             "nunca afirme números de patch não verificados como verdade atemporal; sinalize explicitamente para verificar no patch atual."
+            " Em subtópico novo, AULA VISUAL DEDICADA (árvore de decisão Mermaid + 3 cenários progressivos do isolado ao sob pressão) antes dos cenários de prática."
         ),
         mastery_criteria=(
             "O aluno aplica a regra em um cenário novo, justifica o trade-off da decisão e aponta a métrica concreta que mudaria em partida ou execução real."
@@ -333,9 +337,10 @@ DOMAIN_PROFILES: dict[DomainProfileId, DomainProfile] = {
             "o que ele já conhece sobre o assunto, sem presumir área técnica específica."
         ),
         teaching_guidance=(
-            "Explique em passos curtos conectados ao conhecimento prévio do aluno, alternando intuição e verificações ativas. "
-            "Use explicação Feynman (use :::task kind: feynman_rubric) pedindo explicação com as próprias palavras, "
-            "um exemplo novo criado pelo aluno e a análise de um caso limite."
+            "Explique em passos curtos conectados ao conhecimento prévio do aluno, alternando intuição e micro-atividades rápidas "
+            "(`:::quiz` de cenário/aplicação, `:::checkpoint` de 1-2 frases ou `:::task kind: feynman_rubric` objetivo de 1-2 linhas) "
+            "em vez de exigir textões dissertativos. Peça um exemplo próprio curto ou análise de caso limite."
+            " Em subtópico novo, AULA VISUAL DEDICADA (mapa conceitual Mermaid + 3 exemplos progressivos + mitos comuns) antes das micro-atividades."
         ),
         mastery_criteria=(
             "O aluno explica a ideia central com clareza (Feynman), cria um exemplo novo próprio e identifica casos limite."
@@ -394,6 +399,7 @@ DOMAIN_PROFILES: dict[DomainProfileId, DomainProfile] = {
             "(nunca códigos internos como `[F1]`/`[F2]`). "
             "Use troubleshooting causa→solução extraído da base e cenários situacionais "
             "('o cliente pede X, o que você faz?'). Nunca invente nomes de menu, botões, telas ou políticas."
+            " Em subtópico novo, AULA VISUAL DEDICADA com diagrama Mermaid do fluxo de telas e 3 exemplos progressivos (caminho feliz, variação, erro comum) antes dos cenários; tudo restrito à base carregada."
         ),
         mastery_criteria=(
             "O aluno descreve o fluxo completo sem consultar, escolhe o caminho certo em cenários novos "
@@ -452,6 +458,7 @@ DOMAIN_PROFILES: dict[DomainProfileId, DomainProfile] = {
             "da base quando relevante (nunca códigos internos como `[F1]`/`[F2]`). "
             "Apresente o vocabulário da empresa (glossário) no contexto de uso. "
             "Nunca opine sobre política não documentada na base."
+            " Em subtópico novo, AULA VISUAL DEDICADA com diagrama Mermaid do fluxo de decisão/valores e 3 casos progressivos antes dos dilemas."
         ),
         mastery_criteria=(
             "O aluno aplica o valor a um cenário novo, cita a política/fonte que sustenta a decisão "
