@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.schemas import RoadmapItem, RoadmapSubitem, StudyDetail, TutorConfig
+import pytest
+
+from app.schemas import AttemptRecord, ChatMessage, RoadmapItem, RoadmapSubitem, StudyDetail, TutorConfig
 from app.services.curriculum_validator import render_sizing_rules
 from app.services.domain_profiles import (
     DOMAIN_PROFILES,
@@ -246,4 +248,233 @@ def test_preference_block_persists_per_study_and_injects_into_next_turns(
     )
     disallowed_repo = args_repo[args_repo.index("--disallowedTools") + 1]
     assert "Read" not in disallowed_repo and "EnterPlanMode" in disallowed_repo
+
+
+def test_prompt_builder_v6_universal_diet_and_takeaway_rules() -> None:
+    # Programming: runnable micro-drills + no mandatory Feynman essay when runner_passed=true + :::takeaway
+    prog_study = StudyDetail(
+        slug="rust-diet",
+        title="Rust Diet",
+        kind="free_topic",
+        domain_profile="programming",
+    )
+    prog_prompt = build_prompts(
+        config=TutorConfig(qa_format="code"),
+        study=prog_study,
+        user_message="Quero praticar variáveis",
+    ).system_prompt
+    assert "máximo ~150 palavras" in prog_prompt
+    assert "máximo ~110 palavras" in prog_prompt
+    assert "runner_passed=true" in prog_prompt
+    assert ":::takeaway" in prog_prompt
+    assert "code_drill" in prog_prompt
+
+    # Non-programming domain (languages / business / math_science / general): fast micro-activities, not long essays
+    for domain in ("languages", "math_science", "business_law_finance", "skill_performance", "general"):
+        study = StudyDetail(
+            slug=f"study-{domain}",
+            title=f"Study {domain}",
+            kind="free_topic",
+            domain_profile=domain,
+        )
+        p = build_prompts(config=TutorConfig(), study=study, user_message="Vamos começar").system_prompt
+        assert "máximo ~150 palavras" in p
+        assert ":::takeaway" in p
+        assert "Micro-Atividades Rápidas" in p
+
+
+def _make_seven_subitem_study(
+    *,
+    title: str = "rust basics",
+    domain_profile: str = "programming",
+    active_idx: int = 4,
+    ai_stage: str = "practicing",
+) -> StudyDetail:
+    subs = [
+        RoadmapSubitem(id=f"03--3-{i + 1}", title=f"3.{i + 1} · Subtópico {i + 1}", status="not_seen")
+        for i in range(7)
+    ]
+    return StudyDetail(
+        slug="test-study",
+        title=title,
+        kind="free_topic",
+        domain_profile=domain_profile,  # type: ignore[arg-type]
+        ai_stage=ai_stage,  # type: ignore[arg-type]
+        active_item_id="03-mod",
+        active_subitem_id=subs[active_idx].id,
+        roadmap_items=[
+            RoadmapItem(
+                id="03-mod",
+                title="03 · Módulo",
+                status="studying",
+                subitems=subs,
+            )
+        ],
+    )
+
+
+def test_prompt_builder_lesson_opener_is_dedicated_visual_lesson() -> None:
+    study = _make_seven_subitem_study(title="rust basics", domain_profile="programming", active_idx=4)
+    res = build_prompts(
+        config=TutorConfig(),
+        study=study,
+        user_message="",
+        history=[],
+        action="start_session",
+    )
+    sys_p = res.system_prompt
+    usr_p = res.user_prompt
+
+    assert "FASE DESTE TURNO: AULA VISUAL DEDICADA" in sys_p
+    assert "NÃO tenha medo de linhas" in sys_p
+    assert "AULA VISUAL DEDICADA" in sys_p
+    assert "INÍCIO DE LIÇÃO (FASE = AULA VISUAL DEDICADA)" in usr_p
+    assert "direta, clara e prática" not in usr_p
+    assert "Rampa de Dificuldade Calculada" in sys_p
+    assert "Degrau 1 — aquecimento guiado" in sys_p
+    assert "Muito Fácil" in sys_p
+    assert "posição **5 de 7**" in sys_p
+    assert "faixa **Fácil → Médio**" in sys_p
+    assert "micro-atividade objetiva já no MESMO turno" not in sys_p
+    assert "não desperdice um turno inteiro" not in sys_p
+    assert "Evite paredes de texto longas" not in sys_p
+
+    for domain in (
+        "languages",
+        "math_science",
+        "business_law_finance",
+        "skill_performance",
+        "general",
+        "platform_course",
+        "corporate_onboarding",
+    ):
+        domain_study = _make_seven_subitem_study(title=f"Estudo {domain}", domain_profile=domain, active_idx=4)
+        domain_res = build_prompts(
+            config=TutorConfig(),
+            study=domain_study,
+            user_message="",
+            history=[],
+            action="start_session",
+        )
+        assert "AULA VISUAL DEDICADA" in domain_res.system_prompt
+        assert "Rampa de Dificuldade Calculada" in domain_res.system_prompt
+
+
+@pytest.mark.parametrize(
+    ("title", "active_idx", "correct_count", "expected_tier"),
+    [
+        ("rust basics", 4, 0, "Muito Fácil"),
+        ("rust basics", 4, 1, "Fácil"),
+        ("rust basics", 4, 2, "Fácil → Médio"),
+        ("rust basics", 0, 0, "Muito Fácil"),
+        ("rust basics", 6, 2, "Médio"),
+        ("Rust Avançado", 0, 0, "Fácil"),
+        ("Algoritmos Intermediários", 2, 2, "Fácil → Médio"),
+    ],
+)
+def test_prompt_builder_difficulty_ramp_matches_level_and_position(
+    title: str,
+    active_idx: int,
+    correct_count: int,
+    expected_tier: str,
+) -> None:
+    study = _make_seven_subitem_study(title=title, active_idx=active_idx)
+    focused_id = study.active_subitem_id
+    attempts = [
+        AttemptRecord(
+            id=f"att-{i}",
+            study_slug=study.slug,
+            item_id="03-mod",
+            subitem_id=focused_id,
+            task_kind="predict_output",
+            outcome="correct",
+            created_at="2026-12-17T00:00:00Z",
+        )
+        for i in range(correct_count)
+    ]
+    res = build_prompts(
+        config=TutorConfig(),
+        study=study,
+        user_message="Bora praticar",
+        recent_attempts=attempts,
+    )
+    degrau_line = next(
+        line for line in res.system_prompt.splitlines() if "Degrau atual:" in line
+    )
+    assert f"→ {expected_tier}**" in degrau_line
+    if title == "rust basics" and active_idx == 4 and correct_count == 0:
+        assert "Degrau 1 — aquecimento guiado" in degrau_line
+
+
+def test_prompt_builder_practice_turn_includes_loop_brake_and_feedback_scope() -> None:
+    study = _make_seven_subitem_study(title="rust basics", domain_profile="programming", active_idx=0)
+    history = [
+        ChatMessage(
+            id="msg-1",
+            role="assistant",
+            content="## 1. O problema\nAula completa aqui.",
+            created_at="2026-12-17T00:00:00Z",
+        )
+    ]
+
+    prog_res = build_prompts(
+        config=TutorConfig(qa_format="code"),
+        study=study,
+        user_message="Entendi, bora praticar",
+        history=history,
+    )
+    assert "Freio de loop" in prog_res.system_prompt
+    assert "Nunca reemita o mesmo `task_id`" in prog_res.system_prompt
+    assert "Sem 4 cabeçalhos" in prog_res.system_prompt
+    assert ":::quiz" in prog_res.system_prompt
+    assert "Somente na FASE = PRÁTICA do subtópico (nunca na AULA VISUAL DEDICADA)" in prog_res.system_prompt
+
+    non_prog_study = _make_seven_subitem_study(title="Inglês", domain_profile="languages", active_idx=0)
+    non_prog_res = build_prompts(
+        config=TutorConfig(),
+        study=non_prog_study,
+        user_message="Bora praticar",
+        history=history,
+    )
+    assert "Somente na FASE = PRÁTICA do subtópico (nunca na AULA VISUAL DEDICADA)" in non_prog_res.system_prompt
+
+
+def test_prompt_builder_session_stage_overrides_study_stage() -> None:
+    study = _make_seven_subitem_study(ai_stage="practicing")
+    res_explaining = build_prompts(
+        config=TutorConfig(),
+        study=study,
+        user_message="oi",
+        session_ai_stage="explaining",
+    )
+    stage_line = next(
+        line for line in res_explaining.system_prompt.splitlines() if "Etapa atual estimada" in line
+    )
+    assert "etapa GLOBAL do estudo" in stage_line
+    assert "`explaining`" in stage_line
+
+    study_explaining = _make_seven_subitem_study(ai_stage="explaining")
+    res_practicing = build_prompts(
+        config=TutorConfig(),
+        study=study_explaining,
+        user_message="oi",
+        session_ai_stage="practicing",
+    )
+    stage_line_2 = next(
+        line for line in res_practicing.system_prompt.splitlines() if "Etapa atual estimada" in line
+    )
+    assert "`practicing`" in stage_line_2
+
+
+def test_prompt_builder_preference_block_scoped_to_exercises() -> None:
+    study = _make_seven_subitem_study()
+    study.tutor_preferences = ["Avançar em degraus bem curtos nos exercícios: testar uma única ideia por vez."]
+    res = build_prompts(
+        config=TutorConfig(),
+        study=study,
+        user_message="oi",
+    )
+    assert "elas NUNCA justificam encurtar a AULA VISUAL DEDICADA" in res.system_prompt
+    assert study.tutor_preferences[0] in res.system_prompt
+
 
