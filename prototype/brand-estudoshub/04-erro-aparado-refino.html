@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EstudosHub · Refinamento — Erro aparado (6 variações 45°)</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--background, #0a0c0f);
+      color: var(--foreground, #e9ecf0);
+      font-family: var(--font-sans, "Hanken Grotesk", system-ui, -apple-system, Segoe UI, sans-serif);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--card, #11141a);
+      border: 1px solid var(--border, #252b35);
+      border-radius: var(--radius, 12px);
+      padding: 14px 16px;
+    }
+    .t-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--card-foreground, #e9ecf0);
+    }
+    .t-sub {
+      font-size: 12px;
+      color: var(--muted-foreground, #8d96a3);
+      margin-top: 2px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .seg {
+      display: inline-flex;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 8px;
+      background: var(--muted, #0a0c0f);
+      border: 1px solid var(--border, #252b35);
+    }
+    .seg button, .pill-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted-foreground, #8d96a3);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .seg button:hover, .pill-btn:hover {
+      background: var(--accent, #1a1f27);
+      color: var(--accent-foreground, #e9ecf0);
+    }
+    .seg button.active {
+      background: var(--primary, #c8f25b);
+      color: var(--primary-foreground, #0a0c0f);
+    }
+    .pill-btn {
+      border: 1px solid var(--border, #252b35);
+      background: var(--muted, #0a0c0f);
+    }
+    .pill-btn.active {
+      border-color: #c8f25b;
+      color: #c8f25b;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--card, #11141a);
+      color: var(--card-foreground, #e9ecf0);
+      border: 1px solid var(--border, #252b35);
+      border-radius: var(--radius, 12px);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card-name {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .badge {
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--secondary, #1a1f27);
+      color: var(--secondary-foreground, #cbd5e1);
+      border: 1px solid var(--border, #252b35);
+      white-space: nowrap;
+    }
+    .badge.rec {
+      border-color: rgba(200, 242, 91, 0.45);
+      color: #c8f25b;
+    }
+
+    /* Preview stage */
+    .stage {
+      --p-bg: #0a0c0f;
+      --p-s1: #11141a;
+      --p-border: #252b35;
+      --m-ac: #c8f25b;
+      --m-fg: #e9ecf0;
+      --m-dim: #687385;
+      --m-err: #ff8f70;
+      --m-ink: #0a0c0f;
+      --m-tile-bg: #141820;
+      --wm-tx: #e9ecf0;
+      --wm-hub: #e9ecf0;
+      background: var(--p-bg);
+      border: 1px solid var(--p-border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .wrap[data-wm="split"] .stage {
+      --wm-hub: #c8f25b;
+    }
+    .wrap[data-mode="light"] .stage {
+      --p-bg: #f4f6f9;
+      --p-s1: #ffffff;
+      --p-border: #d7dee8;
+      --m-ac: #5c940d;
+      --m-fg: #0f172a;
+      --m-dim: #7b8798;
+      --m-err: #e05336;
+      --m-ink: #ffffff;
+      --m-tile-bg: #ffffff;
+      --wm-tx: #0f172a;
+      --wm-hub: #0f172a;
+    }
+    .wrap[data-mode="light"][data-wm="split"] .stage {
+      --wm-hub: #5c940d;
+    }
+    .wrap[data-mode="mono"] .stage {
+      --p-bg: #ffffff;
+      --p-s1: #f4f4f5;
+      --p-border: #d4d4d8;
+      --m-ac: #0a0c0f;
+      --m-fg: #0a0c0f;
+      --m-dim: #9ca3af;
+      --m-err: #9ca3af;
+      --m-ink: #ffffff;
+      --m-tile-bg: #ffffff;
+      --wm-tx: #0a0c0f;
+      --wm-hub: #0a0c0f;
+    }
+
+    .stage-hero-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .hero-box {
+      width: 112px;
+      height: 112px;
+      border-radius: 16px;
+      background: var(--p-s1);
+      border: 1px solid var(--p-border);
+      display: grid;
+      place-items: center;
+      position: relative;
+      flex: none;
+    }
+    .hero-box svg { display: block; }
+    .guide-layer { opacity: 0; transition: opacity 0.2s ease; }
+    .wrap[data-guides="on"] .guide-layer { opacity: 1; }
+
+    .headers-col {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--p-s1);
+      border: 1px solid var(--p-border);
+      border-radius: 8px;
+      padding: 8px 11px;
+    }
+    .lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .wm {
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      color: var(--wm-tx);
+    }
+    .wm span { color: var(--wm-hub); }
+    .bar-tag {
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 10px;
+      color: #7a8390;
+    }
+
+    .fav-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      flex: 1;
+      min-width: 180px;
+    }
+    .tab-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 9px;
+      border-radius: 7px;
+      font-size: 11px;
+      font-weight: 500;
+      flex: 1;
+    }
+    .tab-pill.t-dark {
+      background: #1a1f27;
+      color: #c9ced6;
+      border: 1px solid #2b323e;
+    }
+    .tab-pill.t-light {
+      background: #ffffff;
+      color: #202124;
+      border: 1px solid #d7dee8;
+    }
+    .mini-tiles {
+      display: flex;
+      gap: 6px;
+    }
+    .mini-tile {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      border: 1px solid #252b35;
+    }
+    .mini-tile.mt-dark { background: #0a0c0f; }
+    .mini-tile.mt-lime { background: #c8f25b; border-color: #c8f25b; }
+    .mini-tile.mt-mono { background: #e9ecf0; border-color: #cbd5e1; }
+
+    .desc {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--muted-foreground, #94a3b8);
+    }
+    .meta-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      font-size: 11.5px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border, #252b35);
+    }
+    .meta-row strong {
+      display: block;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-family: var(--font-mono, ui-monospace, monospace);
+      color: var(--card-foreground, #e2e8f0);
+      margin-bottom: 2px;
+    }
+    .meta-row span {
+      color: var(--muted-foreground, #94a3b8);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app" data-mode="dark" data-guides="off" data-wm="single">
+    <div class="toolbar">
+      <div>
+        <div class="t-title">Erro aparado — 6 Refinamentos Cirúrgicos (Geometria 45° Exata)</div>
+        <div class="t-sub">Todos com vértice elevado e eixos 45° perfeitos para sobreviver no favicon 16px</div>
+      </div>
+      <div class="controls">
+        <div class="seg" role="tablist" aria-label="Fundo">
+          <button type="button" class="active" data-mode-btn="dark">Dark</button>
+          <button type="button" data-mode-btn="light">Claro</button>
+          <button type="button" data-mode-btn="mono">1 Cor P&amp;B</button>
+        </div>
+        <button type="button" class="pill-btn" id="btnGuides">Construção 45°</button>
+        <button type="button" class="pill-btn" id="btnWm">Wordmark: 1 cor</button>
+      </div>
+    </div>
+
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <script>
+    // Geometria exata em viewBox 64x64, eixos de 45° perfeitos (dx == dy)
+    // Vertice V=(26, 36): braco esq (12,22)->(26,36), braco dir (26,36)->(52,10)
+    // Pernas do X na exata continuacao dos eixos:
+    //   Perna dir (continua esq->V): de (26+o, 36+o) ate (40, 50)
+    //   Perna esq (continua dir->V): de (26-o, 36+o) ate (12, 50)
+    // Com strokeWidth=9: distancia perpendicular w/2 = 4.5 -> ao longo de 45°: offset = 4.5 / sqrt(2) = 3.18
+    //   Flush exato (encostado sem fenda): o = 3.18
+    //   Fenda cirurgica de 3.4u:           o = (4.5 + 3.4) / sqrt(2) = 5.59
+
+    const GUIDES_45 = `
+      <g class="guide-layer" pointer-events="none">
+        <line x1="6" y1="16" x2="48" y2="58" stroke="#8d96a3" stroke-width="0.7" stroke-dasharray="2 2"/>
+        <line x1="58" y1="4" x2="6" y2="56" stroke="#8d96a3" stroke-width="0.7" stroke-dasharray="2 2"/>
+        <circle cx="26" cy="36" r="2.2" fill="none" stroke="#c8f25b" stroke-width="0.9"/>
+        <text x="31" y="38.5" font-family="JetBrains Mono, monospace" font-size="4.5" fill="#8d96a3">90°</text>
+      </g>`;
+
+    const VARIANTS = [
+      {
+        id: "v1-encostado",
+        name: "V1 · Encostado 45° (Contínuo)",
+        badge: "Top 1 · Favicon",
+        rec: true,
+        desc: "O ✕ original em 45° exatos sem nenhuma fenda: a metade superior acende em lime (✓) e as duas pernas inferiores permanecem em cinza, encostadas no milímetro exato.",
+        pro: "Zero gap para desaparecer em 16px; silhueta sólida e impecável.",
+        sketch: "Desenhe um X de 45° com o braço superior direito 2x maior. Pinte só o V de cima de lime.",
+        svg(c) {
+          return `
+            <path d="M29.18 39.18 L40 50 M22.82 39.18 L12 50" stroke="${c.dim}" stroke-width="9" stroke-linecap="butt" fill="none"/>
+            <path d="M12 22 L26 36 L52 10" stroke="${c.ac}" stroke-width="9" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+          `;
+        },
+        guides: GUIDES_45
+      },
+      {
+        id: "v2-corte-cirurgico",
+        name: "V2 · Corte Paralelo 45°",
+        badge: "Evolução direta",
+        rec: true,
+        desc: "Evolução cirúrgica da versão do Claude: mesmas diagonais exatas de 45°, vértice mais alto e uma fenda negativa perfeitamente paralela separando o erro aparado do acerto.",
+        pro: "Mantém a tensão dramática do 'corte', mas agora com pernas longas que sobrevivem em 16px.",
+        sketch: "Desenhe o ✓ em 90°, deixe uma fenda paralela limpa de ~2mm e continue as duas pernas embaixo.",
+        svg(c) {
+          return `
+            <path d="M31.4 41.4 L41.5 51.5 M20.6 41.4 L10.5 51.5" stroke="${c.dim}" stroke-width="8.5" stroke-linecap="butt" fill="none"/>
+            <path d="M11.5 21.5 L26 36 L52.5 9.5" stroke="${c.ac}" stroke-width="8.5" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+          `;
+        },
+        guides: GUIDES_45
+      },
+      {
+        id: "v3-vazado-solido",
+        name: "V3 · Erro Vazado + Acerto Sólido",
+        badge: "Campeã em 1 cor",
+        rec: true,
+        desc: "As duas pernas de baixo são só contorno (vazadas) e o ✓ de cima é totalmente sólido. Mesmo em carimbo preto-e-branco sem cinza, a diferença entre erro e domínio continua óbvia.",
+        pro: "Única variação que passa 100% no teste de carimbo 1 cor sem depender de cinza 30%.",
+        sketch: "Desenhe as duas pernas inferiores como retângulos vazados em 45° e preencha o ✓ de cima sólido.",
+        svg(c) {
+          return `
+            <g stroke="${c.dim}" stroke-width="2.2" fill="none" stroke-linejoin="miter">
+              <polygon points="33.76,39.24 43.76,49.24 39.24,53.76 29.24,43.76"/>
+              <polygon points="18.24,39.24 8.24,49.24 12.76,53.76 22.76,43.76"/>
+            </g>
+            <path d="M12 22 L26 36 L52 10" stroke="${c.ac}" stroke-width="8.5" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+          `;
+        },
+        guides: GUIDES_45
+      },
+      {
+        id: "v4-base-plana",
+        name: "V4 · Corte Horizontal (Base Plana)",
+        badge: "Arquitetônica",
+        rec: false,
+        desc: "As pontas das pernas inferiores e do braço superior terminam com corte horizontal reto, dando ao glifo uma 'base de apoio' firme que alinha perfeitamente com a baseline do texto EstudosHub.",
+        pro: "Alinhamento óptico superior no header ao lado das letras retas de Hanken Grotesk.",
+        sketch: "Trace um X em 45°, apare os pés em linha reta no chão e estique o braço direito até o topo.",
+        svg(c) {
+          // Poligonos 45° exatos com cortes horizontais no topo e base (y=10, y=21, y=42..51)
+          return `
+            <polygon points="16.2,42 23.8,42 14.8,51 7.2,51" fill="${c.dim}"/>
+            <polygon points="28.2,42 35.8,42 44.8,51 37.2,51" fill="${c.dim}"/>
+            <polygon points="6.8,21 15.2,21 26,31.8 47.8,10 56.2,10 26,40.2" fill="${c.ac}"/>
+          `;
+        },
+        guides: GUIDES_45
+      },
+      {
+        id: "v5-coral-lime",
+        name: "V5 · Transição Coral → Lime",
+        badge: "Cores do App",
+        rec: false,
+        desc: "Usa exatamente o coral de erro do EstudosHub (#ff8f70) nas duas pernas inferiores do ✕ e o lime (#c8f25b) no ✓ de cima. Traduz literalmente a rubrica do app em duas cores.",
+        pro: "Conexão emocional imediata com as duas cores de feedback do EstudosHub.",
+        sketch: "Mesma geometria da V2, trocando o cinza de baixo pelo coral das tentativas erradas.",
+        svg(c) {
+          return `
+            <path d="M31.4 41.4 L41.5 51.5 M20.6 41.4 L10.5 51.5" stroke="${c.err}" stroke-width="8.5" stroke-linecap="butt" fill="none"/>
+            <path d="M11.5 21.5 L26 36 L52.5 9.5" stroke="${c.ac}" stroke-width="8.5" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+          `;
+        },
+        guides: GUIDES_45
+      },
+      {
+        id: "v6-rompendo-moldura",
+        name: "V6 · Rompendo a Moldura (Gate)",
+        badge: "App Icon",
+        rec: false,
+        desc: "Um quadrado de contorno grosso representa o 'gate' do subtópico; o ✕ nasce dentro e o braço longo do ✓ rompe o canto superior direito — literalmente destravando o próximo nível.",
+        pro: "Combina 'erro aparado' + 'trava progressiva' numa silhueta de app icon super reconhecível.",
+        sketch: "Desenhe um quadrado aberto no canto superior direito e passe o ✓ saindo por essa abertura.",
+        svg(c) {
+          return `
+            <path d="M36 10 H14 A4 4 0 0 0 10 14 V50 A4 4 0 0 0 14 54 H50 A4 4 0 0 0 54 50 V28" stroke="${c.fg}" stroke-width="4.5" stroke-linecap="round" fill="none" opacity="0.88"/>
+            <path d="M32.4 40.4 L39.5 47.5 M23.6 40.4 L16.5 47.5" stroke="${c.dim}" stroke-width="6.5" stroke-linecap="butt" fill="none"/>
+            <path d="M17.5 26.5 L28 37 L55 10" stroke="${c.ac}" stroke-width="7.2" stroke-linecap="butt" stroke-linejoin="miter" fill="none"/>
+          `;
+        },
+        guides: `
+          <g class="guide-layer" pointer-events="none">
+            <rect x="10" y="10" width="44" height="44" rx="4" fill="none" stroke="#8d96a3" stroke-width="0.7" stroke-dasharray="2 2"/>
+            <line x1="12" y1="21" x2="45" y2="54" stroke="#8d96a3" stroke-width="0.7" stroke-dasharray="2 2"/>
+            <line x1="58" y1="7" x2="12" y2="53" stroke="#8d96a3" stroke-width="0.7" stroke-dasharray="2 2"/>
+          </g>`
+      }
+    ];
+
+    const SCHEMES = {
+      css:  { ac: "var(--m-ac)", fg: "var(--m-fg)", dim: "var(--m-dim)", err: "var(--m-err)" },
+      dark: { ac: "#c8f25b", fg: "#e9ecf0", dim: "#687385", err: "#ff8f70" },
+      lime: { ac: "#0a0c0f", fg: "#0a0c0f", dim: "rgba(10,12,15,0.38)", err: "rgba(10,12,15,0.45)" },
+      mono: { ac: "#0a0c0f", fg: "#0a0c0f", dim: "rgba(10,12,15,0.34)", err: "rgba(10,12,15,0.34)" }
+    };
+
+    function renderSvg(v, scheme, size, withGuides = false) {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">${v.svg(scheme)}${withGuides ? v.guides : ""}</svg>`;
+    }
+
+    function renderFavTile(v, size) {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0a0c0f"/><g transform="translate(6 6) scale(0.8125)">${v.svg(SCHEMES.dark)}</g></svg>`;
+    }
+
+    const grid = document.getElementById("grid");
+    grid.innerHTML = VARIANTS.map((v) => `
+      <article class="card">
+        <div class="card-head">
+          <h3 class="card-name">${v.name}</h3>
+          <span class="badge ${v.rec ? "rec" : ""}">${v.badge}</span>
+        </div>
+
+        <div class="stage">
+          <div class="stage-hero-row">
+            <div class="hero-box">${renderSvg(v, SCHEMES.css, 86, true)}</div>
+            <div class="headers-col">
+              <div class="bar">
+                <span class="lockup">
+                  ${renderSvg(v, SCHEMES.css, 24)}
+                  <span class="wm" style="font-size:17px">Estudos<span>Hub</span></span>
+                </span>
+                <span class="bar-tag">Hub · md</span>
+              </div>
+              <div class="bar">
+                <span class="lockup">
+                  ${renderSvg(v, SCHEMES.css, 20)}
+                  <span class="wm" style="font-size:14px">Estudos<span>Hub</span></span>
+                </span>
+                <span class="bar-tag">Sala · sm</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="fav-strip">
+            <div class="tabs">
+              <span class="tab-pill t-dark">${renderFavTile(v, 16)}<span>EstudosHub</span></span>
+              <span class="tab-pill t-light">${renderFavTile(v, 16)}<span>EstudosHub</span></span>
+            </div>
+            <div class="mini-tiles">
+              <span class="mini-tile mt-dark" title="Escuro">${renderSvg(v, SCHEMES.dark, 22)}</span>
+              <span class="mini-tile mt-lime" title="Sobre lime">${renderSvg(v, SCHEMES.lime, 22)}</span>
+              <span class="mini-tile mt-mono" title="1 cor P&B">${renderSvg(v, SCHEMES.mono, 22)}</span>
+            </div>
+          </div>
+        </div>
+
+        <p class="desc">${v.desc}</p>
+        <div class="meta-row">
+          <div><strong>Ponto forte</strong><span>${v.pro}</span></div>
+          <div><strong>Pra rabiscar</strong><span>${v.sketch}</span></div>
+        </div>
+      </article>
+    `).join("");
+
+    const app = document.getElementById("app");
+    document.querySelectorAll("[data-mode-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        app.setAttribute("data-mode", btn.getAttribute("data-mode-btn"));
+        document.querySelectorAll("[data-mode-btn]").forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+
+    const btnGuides = document.getElementById("btnGuides");
+    btnGuides.addEventListener("click", () => {
+      const next = app.getAttribute("data-guides") === "on" ? "off" : "on";
+      app.setAttribute("data-guides", next);
+      btnGuides.classList.toggle("active", next === "on");
+    });
+
+    const btnWm = document.getElementById("btnWm");
+    btnWm.addEventListener("click", () => {
+      const next = app.getAttribute("data-wm") === "single" ? "split" : "single";
+      app.setAttribute("data-wm", next);
+      btnWm.classList.toggle("active", next === "split");
+      btnWm.textContent = next === "single" ? "Wordmark: 1 cor" : "Wordmark: 2 cores";
+    });
+  </script>
+</body>
+</html>
