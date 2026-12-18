@@ -7,9 +7,10 @@ import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from app.schemas import (
+    AttemptRecord,
     ChallengeAttemptFeedback,
     ChallengeDifficulty,
     ChallengeExample,
@@ -21,6 +22,7 @@ from app.schemas import (
     ChallengeRunResponse,
     ChallengeTestCase,
     CodeRunRequest,
+    CodeRunResponse,
     CodeTestCase,
     CodeTestResult,
     ModuleChallengeSet,
@@ -31,6 +33,7 @@ from app.schemas import (
     StudyDetail,
 )
 from app.services.code_runner import run_code_sandbox
+from app.services.curriculum_validator import can_access_subitem, find_next_subitem
 
 _SAFE_CHALLENGE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
 _RUST_HINT_RE = re.compile(r"\b(rust|cargo)\b", re.IGNORECASE)
@@ -63,10 +66,26 @@ Responda EXCLUSIVAMENTE com um objeto JSON válido (sem texto fora do JSON) segu
 }
 Regras obrigatórias:
 - Exatamente 3 problemas: 1 "easy", 1 "medium", 1 "hard", conectados ao módulo e aos pontos fracos do aluno.
+- Enunciados objetivos e concisos (no máximo 3 parágrafos curtos, ~120 palavras): descreva a tarefa, o formato exato de stdin e stdout; sem introduções longas, motivação extensa ou "wall of text".
 - Todos os casos de teste devem ser 100% executáveis via stdin/stdout na linguagem alvo.
 - Cada problema deve ter 3 casos visíveis (hidden=false) e 2 casos ocultos de borda (hidden=true).
 - Cada problema deve ter 3 dicas progressivas (da conceitual até a estrutura da solução).
 """
+
+_ATTEMPT_TASK_KINDS = frozenset(
+    {
+        "quiz",
+        "checkpoint",
+        "code_full",
+        "code_drill",
+        "debug_drill",
+        "predict_output",
+        "parsons",
+        "feynman_rubric",
+        "language_output",
+        "short_answer",
+    }
+)
 
 _COACH_SYSTEM_PROMPT = """Você é um tutor técnico objetivo avaliando uma submissão de desafio de código.
 Explique em 2 a 4 frases em português do Brasil POR QUE a tentativa falhou (com base no stderr ou na divergência de saída) e dê 1 pista acionável sem entregar a solução completa."""
@@ -127,7 +146,7 @@ def _challenge_file_path(storage: Any, slug: str, item_id: str) -> Path:
 
 
 _TMP_PATH_RE = re.compile(
-    r"(?:[A-Za-z]:\\[^\s:\"\']*?extudos_run_[^\s:\\/\"\']*[\\/]|/[^\s:\"\']*?extudos_run_[^\s:/\"\']*/)"
+    r"(?:[A-Za-z]:\\[^\s:\"\']*?extudos_run_[^\s:\\/\"\']*[\\/]?|/[^\s:\"\']*?extudos_run_[^\s:/\"\']*/?)"
 )
 
 
@@ -699,6 +718,7 @@ async def generate_module_challenges(
     slug: str,
     item_id: str,
     req: ChallengeGenerateRequest,
+    focus_mode: bool = False,
 ) -> ModuleChallengeSet:
     study = storage.get_study(slug)
     if not is_challenge_eligible(study):
@@ -736,6 +756,13 @@ async def generate_module_challenges(
             adapter = registry.get(provider)
             sub_block = "\n".join(f"- {t}" for t in subitem_titles) or "(módulo sem subtópicos)"
             memory_excerpt = (study.memory_md or "").strip()[:1200]
+            concise_focus = bool(focus_mode or getattr(req, "focus_mode", False))
+            focus_instruction = (
+                "\nModo foco: enunciados ainda mais curtos (no máximo 2 parágrafos) "
+                "e casos de teste estritamente objetivos."
+                if concise_focus
+                else ""
+            )
             user_prompt = (
                 f"Estudo: {study.title}\n"
                 f"Módulo: {item.title}\n"
@@ -743,6 +770,7 @@ async def generate_module_challenges(
                 f"Subtópicos do módulo:\n{sub_block}\n\n"
                 f"Memória / pontos fracos do aluno:\n{memory_excerpt or '(sem registros anteriores)'}\n\n"
                 "Gere 3 desafios de programação (easy, medium, hard) no formato JSON especificado."
+                f"{focus_instruction}"
             )
             collected: list[str] = []
             had_error = False
@@ -876,6 +904,275 @@ async def _generate_ai_coaching_feedback(
         return fallback
 
 
+def execute_challenge_tests(
+    language: RunnerLanguage,
+    code: str,
+    tests: Sequence[Any],
+    test_harness: str = "",
+) -> tuple[
+    CodeRunResponse,
+    list[CodeTestResult],
+    int,
+    CodeTestResult | None,
+    str,
+    str,
+]:
+    """Run ``code`` against ``tests`` in the sandbox with hidden-test masking.
+
+    Returns ``(run_res, masked_results, hidden_failed, first_visible_fail,
+    safe_stdout, safe_stderr)``. Sandbox temp paths are stripped from every
+    visible output; hidden test output/expectations are never returned.
+    """
+    full_code = f"{code}\n\n{test_harness}" if test_harness.strip() else code
+    run_req = CodeRunRequest(
+        language=language,
+        code=full_code,
+        tests=[
+            CodeTestCase(
+                name=getattr(tc, "name", "") or f"Caso {idx}",
+                stdin=tc.stdin,
+                expected_stdout=tc.expected_stdout,
+            )
+            for idx, tc in enumerate(tests, start=1)
+        ],
+    )
+    run_res = run_code_sandbox(run_req)
+
+    masked_results: list[CodeTestResult] = []
+    hidden_idx = 0
+    hidden_failed = 0
+    first_visible_fail: CodeTestResult | None = None
+    first_fail_is_hidden: bool | None = None
+
+    for tc, res in zip(tests, run_res.test_results):
+        if getattr(tc, "hidden", False):
+            hidden_idx += 1
+            if not res.passed:
+                hidden_failed += 1
+                if first_fail_is_hidden is None:
+                    first_fail_is_hidden = True
+            masked_results.append(
+                CodeTestResult(
+                    name=f"Caso oculto #{hidden_idx}",
+                    passed=res.passed,
+                    stdout="",
+                    stderr="",
+                    expected_stdout="",
+                    timed_out=res.timed_out,
+                )
+            )
+        else:
+            clean_res = CodeTestResult(
+                name=res.name,
+                passed=res.passed,
+                stdout=_strip_sandbox_paths(res.stdout),
+                stderr=_strip_sandbox_paths(res.stderr),
+                expected_stdout=res.expected_stdout,
+                timed_out=res.timed_out,
+            )
+            if not clean_res.passed:
+                if first_fail_is_hidden is None:
+                    first_fail_is_hidden = False
+                if first_visible_fail is None:
+                    first_visible_fail = clean_res
+            masked_results.append(clean_res)
+
+    # Never leak hidden test case stdout/stderr back to the client or AI prompt.
+    if first_fail_is_hidden:
+        safe_stdout = ""
+        safe_stderr = ""
+    elif first_visible_fail is not None:
+        safe_stdout = first_visible_fail.stdout
+        safe_stderr = first_visible_fail.stderr
+    elif not run_res.test_results:
+        safe_stdout = _strip_sandbox_paths(run_res.stdout)
+        safe_stderr = _strip_sandbox_paths(run_res.stderr)
+    else:
+        first_vis = next(
+            (r for r in masked_results if not r.name.startswith("Caso oculto #")), None
+        )
+        safe_stdout = first_vis.stdout if first_vis else ""
+        safe_stderr = first_vis.stderr if first_vis else ""
+
+    return (
+        run_res,
+        masked_results,
+        hidden_failed,
+        first_visible_fail,
+        safe_stdout,
+        safe_stderr,
+    )
+
+
+def _coerce_attempt_task_kind(kind: str) -> str:
+    candidate = (kind or "").strip().lower()
+    if candidate in _ATTEMPT_TASK_KINDS:
+        return candidate
+    if "debug" in candidate:
+        return "debug_drill"
+    return "code_full"
+
+
+async def run_subitem_micro_drill(
+    storage: Any,
+    slug: str,
+    subitem_id: str,
+    language: RunnerLanguage,
+    code: str,
+    tests: list[CodeTestCase],
+    task_id: str = "micro-drill",
+    title: str = "",
+    kind: str = "code_drill",
+    auto_advance: bool = True,
+) -> dict[str, Any]:
+    """Execute a subtopic micro-drill through the shared sandbox/masking engine."""
+    study = storage.get_study(slug)
+    item: RoadmapItem | None = None
+    sub: Any = None
+    for roadmap_item in study.roadmap_items:
+        for subitem in roadmap_item.subitems:
+            if subitem.id == subitem_id:
+                item, sub = roadmap_item, subitem
+                break
+        if sub is not None:
+            break
+    if item is None or sub is None:
+        raise FileNotFoundError(f"Roadmap subitem not found: {subitem_id}")
+
+    allowed, reason = can_access_subitem(study, subitem_id)
+    if not allowed:
+        raise PermissionError(reason or "Subtópico bloqueado")
+
+    (
+        run_res,
+        masked_results,
+        hidden_failed,
+        first_visible_fail,
+        safe_stdout,
+        safe_stderr,
+    ) = await asyncio.to_thread(
+        execute_challenge_tests, language, code, list(tests)
+    )
+
+    passed_count = sum(1 for r in masked_results if r.passed)
+    total_count = len(masked_results)
+    passed_all = bool(run_res.executed and run_res.passed_all)
+    if passed_all:
+        outcome = "correct"
+    elif passed_count > 0:
+        outcome = "partial"
+    else:
+        outcome = "incorrect"
+
+    attempt = AttemptRecord(
+        id=f"att_{uuid.uuid4().hex[:12]}",
+        study_slug=slug,
+        item_id=item.id,
+        subitem_id=subitem_id,
+        task_id=task_id,
+        task_kind=_coerce_attempt_task_kind(kind),  # type: ignore[arg-type]
+        prompt_summary=title or f"Micro-drill: {sub.title}",
+        response_text=code,
+        outcome=outcome,  # type: ignore[arg-type]
+        runner_passed=passed_all,
+        question_title=title or sub.title,
+        question_language=language,
+        tutor_feedback=(
+            "Excelente! Todos os testes passaram."
+            if passed_all
+            else _deterministic_failure_feedback(
+                executed=run_res.executed,
+                error=run_res.error,
+                stderr=safe_stderr,
+                timed_out=run_res.timed_out,
+                hidden_failed=hidden_failed,
+                first_visible_fail=first_visible_fail,
+            )
+        ),
+        created_at=_utc_now_iso(),
+    )
+    storage.append_attempt(slug, attempt)
+
+    auto_mastered = False
+    completed_subitem: dict[str, Any] | None = None
+    unlocked_subitem: dict[str, Any] | None = None
+    unlocked_challenge: dict[str, Any] | None = None
+
+    if passed_all and auto_advance:
+        storage.patch_roadmap_subitem(
+            slug,
+            item.id,
+            subitem_id,
+            status="mastered",
+            status_origin="observed",
+        )
+        storage.advance_frontier(slug, completed_unit_id=subitem_id)
+        auto_mastered = True
+
+        after_study = storage.get_study(slug)
+        completed_item: RoadmapItem | None = None
+        completed_sub: Any = None
+        for roadmap_item in after_study.roadmap_items:
+            for subitem in roadmap_item.subitems:
+                if subitem.id == subitem_id:
+                    completed_item, completed_sub = roadmap_item, subitem
+                    break
+            if completed_sub is not None:
+                break
+
+        if (
+            completed_item is not None
+            and completed_sub is not None
+            and completed_sub.status == "mastered"
+        ):
+            completed_subitem = {
+                "id": completed_sub.id,
+                "title": completed_sub.title,
+                "item_id": completed_item.id,
+            }
+            next_item, next_sub = find_next_subitem(after_study, subitem_id)
+            if (
+                next_item is not None
+                and next_sub is not None
+                and next_sub.lock_state != "locked"
+            ):
+                unlocked_subitem = {
+                    "id": next_sub.id,
+                    "title": next_sub.title,
+                    "item_id": next_item.id,
+                    "session_id": next_sub.session_id,
+                }
+            if (
+                completed_item.challenge_summary is not None
+                and completed_item.challenge_summary.status
+                not in ("locked", "completed", "skipped")
+                and all(s.status == "mastered" for s in completed_item.subitems)
+            ):
+                unlocked_challenge = {
+                    "item_id": completed_item.id,
+                    "item_title": completed_item.title,
+                }
+
+    return {
+        "executed": run_res.executed,
+        "language": language,
+        "passed_all": passed_all,
+        "passed_count": passed_count,
+        "total_count": total_count,
+        "stdout": safe_stdout,
+        "stderr": safe_stderr,
+        "timed_out": run_res.timed_out,
+        "duration_ms": run_res.duration_ms,
+        "error": run_res.error or "",
+        "test_results": [r.model_dump(mode="json") for r in masked_results],
+        "attempt_id": attempt.id,
+        "auto_mastered": auto_mastered,
+        "completed_subitem": completed_subitem,
+        "unlocked_subitem": unlocked_subitem,
+        "unlocked_challenge": unlocked_challenge,
+    }
+
+
 async def run_or_submit_challenge_problem(
     storage: Any,
     registry: Any,
@@ -911,12 +1208,6 @@ async def run_or_submit_challenge_problem(
         raise PermissionError("Resolva o desafio anterior para desbloquear este nível.")
 
     lang: RunnerLanguage = req.language or problem.language or cset.language
-    full_code = (
-        f"{req.code}\n\n{problem.test_harness}"
-        if problem.test_harness.strip()
-        else req.code
-    )
-
     if req.mode == "run":
         selected = [tc for tc in problem.test_cases if not tc.hidden]
         if not selected:
@@ -924,77 +1215,20 @@ async def run_or_submit_challenge_problem(
     else:
         selected = list(problem.test_cases)
 
-    run_req = CodeRunRequest(
-        language=lang,
-        code=full_code,
-        tests=[
-            CodeTestCase(
-                name=tc.name or f"Caso {idx}",
-                stdin=tc.stdin,
-                expected_stdout=tc.expected_stdout,
-            )
-            for idx, tc in enumerate(selected, start=1)
-        ],
+    (
+        run_res,
+        masked_results,
+        hidden_failed,
+        first_visible_fail,
+        safe_stdout,
+        safe_stderr,
+    ) = await asyncio.to_thread(
+        execute_challenge_tests, lang, req.code, selected, problem.test_harness
     )
-    run_res = await asyncio.to_thread(run_code_sandbox, run_req)
 
-    masked_results: list[CodeTestResult] = []
-    hidden_idx = 0
-    hidden_failed = 0
-    first_visible_fail: CodeTestResult | None = None
-    first_fail_is_hidden: bool | None = None
-
-    for tc, res in zip(selected, run_res.test_results):
-        if tc.hidden:
-            hidden_idx += 1
-            if not res.passed:
-                hidden_failed += 1
-                if first_fail_is_hidden is None:
-                    first_fail_is_hidden = True
-            masked_results.append(
-                CodeTestResult(
-                    name=f"Caso oculto #{hidden_idx}",
-                    passed=res.passed,
-                    stdout="",
-                    stderr="",
-                    expected_stdout="",
-                    timed_out=res.timed_out,
-                )
-            )
-        else:
-            clean_res = CodeTestResult(
-                name=res.name,
-                passed=res.passed,
-                stdout=res.stdout,
-                stderr=_strip_sandbox_paths(res.stderr),
-                expected_stdout=res.expected_stdout,
-                timed_out=res.timed_out,
-            )
-            if not clean_res.passed:
-                if first_fail_is_hidden is None:
-                    first_fail_is_hidden = False
-                if first_visible_fail is None:
-                    first_visible_fail = clean_res
-            masked_results.append(clean_res)
-
-    passed_count = sum(1 for r in run_res.test_results if r.passed)
-    total_count = len(run_res.test_results)
+    passed_count = sum(1 for r in masked_results if r.passed)
+    total_count = len(masked_results)
     passed_all = bool(run_res.executed and run_res.passed_all)
-
-    # Never leak hidden test case stdout/stderr back to the client or AI prompt.
-    if first_fail_is_hidden:
-        safe_stdout = ""
-        safe_stderr = ""
-    elif first_visible_fail is not None:
-        safe_stdout = first_visible_fail.stdout
-        safe_stderr = first_visible_fail.stderr
-    elif not run_res.test_results:
-        safe_stdout = _strip_sandbox_paths(run_res.stdout)
-        safe_stderr = _strip_sandbox_paths(run_res.stderr)
-    else:
-        first_vis = next((r for r in masked_results if not r.name.startswith("Caso oculto #")), None)
-        safe_stdout = first_vis.stdout if first_vis else ""
-        safe_stderr = first_vis.stderr if first_vis else ""
 
     problem.user_code = req.code
     ai_feedback = ""

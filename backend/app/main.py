@@ -71,9 +71,12 @@ from app.schemas import (
     SourceRecord,
     StepNotebook,
     StreamChatRequest,
+    StudyCheatsheetResponse,
     StudyCreateRequest,
     StudyDetail,
     SubguideCreateRequest,
+    SubitemDrillRunRequest,
+    SubitemDrillRunResponse,
     SubitemPlacementRequest,
     SubitemSessionResponse,
     TutorConfig,
@@ -83,6 +86,7 @@ from app.services.challenge_service import (
     load_challenge_set,
     reveal_next_hint,
     run_or_submit_challenge_problem,
+    run_subitem_micro_drill,
     sanitize_challenge_set_for_client,
     save_problem_draft,
     skip_module_challenge,
@@ -1303,6 +1307,7 @@ def prompt_preview(req: PromptPreviewRequest) -> PromptPreviewResponse:
         recent_attempts=recent_attempts,
         due_reviews=due_reviews,
         module_profile_override=module_profile_override,
+        session_ai_stage=None,
     )
 
 
@@ -1423,6 +1428,7 @@ async def stream_chat(slug: str, session_id: str, req: StreamChatRequest) -> Str
         attachments=resolved_attachments,
         module_profile_override=module_profile_override,
         carryover_summary=session.carryover_summary or "",
+        session_ai_stage=session.ai_stage,
     )
 
     # Save user message before streaming (skip synthetic empty message on start_session).
@@ -1556,6 +1562,17 @@ async def stream_chat(slug: str, session_id: str, req: StreamChatRequest) -> Str
                 pass
 
             try:
+                storage.apply_takeaway_blocks(
+                    slug,
+                    full_text,
+                    item_id=resolved_item_id,
+                    subitem_id=resolved_subitem_id,
+                    evidence_attempt_ids=[eval_attempt.id] if eval_attempt is not None else [],
+                )
+            except Exception:
+                pass
+
+            try:
                 await observe_session_memory(
                     storage,
                     registry,
@@ -1588,6 +1605,15 @@ async def stream_chat(slug: str, session_id: str, req: StreamChatRequest) -> Str
                     if completed_sub is not None:
                         break
                 if completed_sub is not None and completed_sub.status == "mastered":
+                    try:
+                        storage.ensure_fallback_learned_card(
+                            slug,
+                            completed_item_id or "",
+                            completed_sub.id,
+                            attempt_id=eval_attempt.id if eval_attempt is not None else "",
+                        )
+                    except Exception:
+                        pass
                     completed_subitem_payload = {
                         "id": completed_sub.id,
                         "title": completed_sub.title,
@@ -1971,3 +1997,54 @@ def skip_module_challenge_endpoint(slug: str, item_id: str) -> dict[str, Any]:
         "challenge_set": cset.model_dump(mode="json"),
         "unlocked_next_module": unlocked,
     }
+
+
+@app.get("/api/studies/{slug}/cheatsheet", response_model=StudyCheatsheetResponse)
+def get_study_cheatsheet_endpoint(slug: str) -> StudyCheatsheetResponse:
+    try:
+        return get_storage().get_study_cheatsheet(slug)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post(
+    "/api/studies/{slug}/subitems/{subitem_id}/drill/run",
+    response_model=SubitemDrillRunResponse,
+)
+async def run_subitem_drill_endpoint(
+    slug: str, subitem_id: str, req: SubitemDrillRunRequest
+) -> SubitemDrillRunResponse:
+    storage = get_storage()
+    try:
+        result = await run_subitem_micro_drill(
+            storage=storage,
+            slug=slug,
+            subitem_id=subitem_id,
+            language=req.language,
+            code=req.code,
+            tests=req.tests,
+            task_id=req.task_id,
+            title=req.title,
+            kind=req.kind,
+            auto_advance=req.auto_advance,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if result.get("auto_mastered") and result.get("completed_subitem"):
+        try:
+            storage.ensure_fallback_learned_card(
+                slug,
+                result["completed_subitem"]["item_id"],
+                subitem_id,
+                attempt_id=str(result.get("attempt_id") or ""),
+            )
+        except Exception:
+            pass
+    return SubitemDrillRunResponse.model_validate(result)
