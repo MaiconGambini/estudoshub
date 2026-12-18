@@ -357,4 +357,58 @@ describe("parseTutorMarkdown", () => {
       },
     ]);
   });
+
+  it("decodifica escapes \\n e \\t em expected_stdout e stdin de :::task YAML com aspas duplas", () => {
+    const md = [
+      ":::task",
+      "id: slice-parametro-emprestado",
+      "kind: debug_drill",
+      "title: Empreste a lista em vez de entregar",
+      "language: rust",
+      "prompt: Corrija a assinatura.",
+      "tests:",
+      "- name: soma e tamanho",
+      '  stdin: "1\\n2\\n"',
+      '  expected_stdout: "237\\n3\\n"',
+      ":::",
+    ].join("\n");
+
+    const segments = parseTutorMarkdown(md);
+    expect(segments).toHaveLength(1);
+    expect(segments[0].type).toBe("task");
+    if (segments[0].type === "task") {
+      expect(segments[0].tests).toEqual([
+        { name: "soma e tamanho", stdin: "1\n2\n", expected_stdout: "237\n3\n" },
+      ]);
+    }
+  });
+
+  it("preserva kind code_drill sem starter_code e predict_output com tests", () => {
+    const md = [
+      ":::task",
+      "id: drill-01",
+      "kind: code_drill",
+      "language: rust",
+      "prompt: Escreva uma função que soma um slice.",
+      ":::",
+      "",
+      ":::task",
+      "id: pred-01",
+      "kind: predict_output",
+      "language: rust",
+      "prompt: Preveja e confirme a saída.",
+      "tests:",
+      "- name: saida",
+      '  expected_stdout: "42\\n"',
+      ":::",
+    ].join("\n");
+
+    const segments = parseTutorMarkdown(md).filter((s) => s.type === "task");
+    expect(segments).toHaveLength(2);
+    if (segments[0].type === "task" && segments[1].type === "task") {
+      expect(segments[0].kind).toBe("code_drill");
+      expect(segments[1].kind).toBe("predict_output");
+      expect(segments[1].tests).toEqual([{ name: "saida", expected_stdout: "42\n" }]);
+    }
+  });
 });
