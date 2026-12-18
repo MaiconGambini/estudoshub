@@ -173,6 +173,12 @@ class KnowledgeNode(BaseModel):
     status: DomainStatus = "not_seen"
     status_origin: StatusOrigin = "initial"
     evidence_count: int = 0
+    one_liner: str = ""
+    mental_model: str = ""
+    example: str = ""
+    example_language: str = ""
+    gotcha: str = ""
+    tags: list[str] = Field(default_factory=list)
 
 
 class KnowledgeEdge(BaseModel):
@@ -488,6 +494,8 @@ class ObsidianSyncResponse(BaseModel):
 TaskKind = Literal[
     "quiz",
     "checkpoint",
+    "code_drill",
+    "predict_output",
     "code_full",
     "debug_drill",
     "parsons",
@@ -860,3 +868,80 @@ class ChallengeHintResponse(BaseModel):
 
 class ChallengeSaveDraftRequest(BaseModel):
     code: str = Field(..., max_length=100_000)
+
+
+# ── V6: LearnedCards, Cheatsheet & Subitem Micro-Drills ───────────────────────
+
+LearnedCardSource = Literal["takeaway_block", "drill_pass", "fallback", "manual"]
+
+
+class LearnedCard(BaseModel):
+    id: str
+    subitem_id: str
+    step_id: str
+    concept: str
+    one_liner: str
+    mental_model: str = ""
+    example: str = ""
+    example_language: str = ""
+    gotcha: str = ""
+    tags: list[str] = Field(default_factory=list)
+    source: LearnedCardSource = "takeaway_block"
+    mastered_at: str = ""
+    evidence_attempt_ids: list[str] = Field(default_factory=list)
+
+
+class CheatsheetSubtopic(BaseModel):
+    subitem_id: str
+    title: str
+    status: str
+    cards: list[LearnedCard] = Field(default_factory=list)
+
+
+class CheatsheetModule(BaseModel):
+    step_id: str
+    title: str
+    status: str
+    mastered_count: int = 0
+    total_count: int = 0
+    subtopics: list[CheatsheetSubtopic] = Field(default_factory=list)
+
+
+class StudyCheatsheetResponse(BaseModel):
+    study_slug: str
+    study_title: str
+    domain_profile: str
+    total_cards: int = 0
+    mastered_subtopics: int = 0
+    total_subtopics: int = 0
+    generated_at: str = ""
+    modules: list[CheatsheetModule] = Field(default_factory=list)
+
+
+class SubitemDrillRunRequest(BaseModel):
+    task_id: str = Field(default="micro-drill", max_length=64)
+    title: str = Field(default="", max_length=200)
+    kind: str = Field(default="code_drill", max_length=40)
+    language: RunnerLanguage
+    code: str = Field(..., min_length=1, max_length=20_000)
+    tests: list[CodeTestCase] = Field(default_factory=list, max_length=20)
+    auto_advance: bool = True
+
+
+class SubitemDrillRunResponse(BaseModel):
+    executed: bool
+    language: RunnerLanguage
+    passed_all: bool
+    passed_count: int = 0
+    total_count: int = 0
+    stdout: str = ""
+    stderr: str = ""
+    timed_out: bool = False
+    duration_ms: int = 0
+    error: str | None = ""
+    test_results: list[CodeTestResult] = Field(default_factory=list)
+    attempt_id: str = ""
+    auto_mastered: bool = False
+    completed_subitem: dict[str, Any] | None = None
+    unlocked_subitem: dict[str, Any] | None = None
+    unlocked_challenge: dict[str, Any] | None = None

@@ -55,14 +55,28 @@ def _extract_json_payload(raw: str) -> dict[str, Any] | None:
 
 _HEADING_RE = re.compile(r"^#{2,3}\s+(.+)$")
 _FENCE_LINE_RE = re.compile(r"^\s*```([a-zA-Z0-9_+-]*)\s*$")
+_DECORATIVE_EMOJI_RE = re.compile(
+    r"[\U0001F300-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\uFE00-\uFE0F\u200D]+"
+)
 _CONVERSATIONAL_HEADING_RE = re.compile(
     r"^(?:"
-    r"sua vez|feedback|pista|dica|o que voc[eê] acertou|o que fechou|"
-    r"onde o c[oó]digo trava|onde ainda falta|os \d+ (?:pontos|ajustes)|"
-    r"ajustes?|fechamento|[uú]ltimo check|hora de escrever|bora|opa\b|"
-    r"massa\b|perfeito\b|excelente\b|boa pergunta|mandou bem|vamos validar|"
-    r"pr[oó]ximo passo|resumo r[aá]pido|item \d+\b"
+    r"sua vez|sua v\d+|feedback|pista|dica|"
+    r"o que voc[eê] acertou|o que fechou|"
+    r"onde (?:ficou vago|diverge|errou|o c[oó]digo trava|ainda falta)|"
+    r"previs[aã]o leve|por que acontece|"
+    r"os \d+ (?:pontos|ajustes)|ajustes?|fechamento|[uú]ltimo check|"
+    r"hora de escrever|bora\b|opa\b|massa\b|perfeito\b|excelente\b|"
+    r"boa pergunta|mandou bem|vamos validar|pr[oó]ximo passo|resumo r[aá]pido|item \d+\b"
     r")",
+    re.IGNORECASE,
+)
+_SHELL_NOISE_RE = re.compile(
+    r"(?:^PS\s+[A-Z]:|Mode\s+LastWriteTime|Cargo\.toml|^[d-][a-z-]{4,5}\s+\d{2}/\d{2}/\d{4})",
+    re.IGNORECASE,
+)
+_GREETING_LINE_RE = re.compile(
+    r"^(?:oi\b|ol[aá]\b|bom te ver|mandou bem|boa(?:[!.,\s]|$)|perfeito(?:[!.,\s]|$)|"
+    r"bora\b|excelente(?:[!.,\s]|$)|show(?:[!.,\s]|$)|beleza(?:[!.,\s]|$)|tudo bem)",
     re.IGNORECASE,
 )
 _IGNORED_EXAMPLE_LANGS = {"mermaid", "json", "pt-br", "pt", "markdown", "md", "text", "txt"}
@@ -85,11 +99,38 @@ def _strip_directive_blocks(text: str) -> str:
     return "\n".join(out)
 
 
+def _balance_backticks(text: str) -> str:
+    """Strip any trailing unbalanced backtick fragment so headings never end mid-code."""
+    if text.count("`") % 2 == 1:
+        last_bt = text.rfind("`")
+        if last_bt != -1:
+            # If the unbalanced backtick is near the end, drop the incomplete code span
+            before = text[:last_bt].rstrip(" ,;:-(")
+            after = text[last_bt + 1 :].strip()
+            if before and (not after or len(after) <= 40):
+                return before
+            return text.replace("`", "")
+    return text
+
+
+def _safe_truncate_heading(text: str, max_len: int = 100) -> str:
+    clean = re.sub(r"\s+", " ", text.strip())
+    if len(clean) <= max_len:
+        return _balance_backticks(clean)
+    cut = clean[:max_len]
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    cut = cut.rstrip(" ,;:-(")
+    return _balance_backticks(cut)
+
+
 def _clean_heading_text(raw: str) -> str:
-    cleaned = re.sub(r"^\d+[\.)]\s*", "", raw.strip())
-    cleaned = cleaned.strip("*`_ ")
-    cleaned = re.sub(r"\s+", " ", cleaned)
-    return cleaned
+    cleaned = _DECORATIVE_EMOJI_RE.sub("", raw.strip())
+    cleaned = re.sub(r"^\d+[\.)]\s*", "", cleaned.strip())
+    cleaned = cleaned.strip("*_•—:- \t")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    cleaned = _balance_backticks(cleaned)
+    return cleaned.strip("*_ \t")
 
 
 def _is_conceptual_heading(heading: str) -> bool:
@@ -97,7 +138,11 @@ def _is_conceptual_heading(heading: str) -> bool:
         return False
     if _CONVERSATIONAL_HEADING_RE.match(heading):
         return False
-    if heading.endswith("?") or "!" in heading:
+    if _SHELL_NOISE_RE.search(heading):
+        return False
+    if not any(ch.isalpha() for ch in heading):
+        return False
+    if heading.endswith("?") or heading.endswith("!"):
         return False
     return True
 
@@ -223,11 +268,23 @@ _FOCUS_TERM_RE = re.compile(
 
 
 def _extract_focus_concept(text: str, max_len: int = 80) -> str:
-    """Pull the salient technical term from a learner message without echoing the chat."""
+    """Pull the salient technical term from a learner message without echoing terminal/shell noise."""
     cleaned = _strip_directive_blocks(text or "")
-    for match in _FOCUS_TERM_RE.finditer(cleaned):
+    cleaned = re.sub(r"```.*?```", "", cleaned, flags=re.DOTALL)
+    cleaned = re.sub(r"```.*$", "", cleaned, flags=re.DOTALL)
+    non_shell_lines = [
+        ln for ln in cleaned.splitlines()
+        if ln.strip() and not _SHELL_NOISE_RE.search(ln.strip())
+    ]
+    filtered = "\n".join(non_shell_lines)
+    for match in _FOCUS_TERM_RE.finditer(filtered):
         candidate = re.sub(r"\s+", " ", match.group(0)).strip(" .,:;!?")
-        if len(candidate) >= 3:
+        if (
+            len(candidate) >= 3
+            and any(ch.isalpha() for ch in candidate)
+            and not _SHELL_NOISE_RE.search(candidate)
+            and not _CONVERSATIONAL_HEADING_RE.match(candidate)
+        ):
             return candidate[:max_len]
     return ""
 
@@ -363,22 +420,32 @@ def _heuristic_observe(
             if hm:
                 heading_text = _clean_heading_text(hm.group(1))
                 if _is_conceptual_heading(heading_text):
-                    step_concepts.append(heading_text[:100])
+                    step_concepts.append(_safe_truncate_heading(heading_text, 100))
 
         step_examples.extend(_extract_clean_code_examples(amsg.content))
 
     if assistant_msgs:
         prose_last = _strip_directive_blocks(assistant_msgs[-1].content)
-        first_line = next(
-            (
-                ln.strip("#* -")
-                for ln in prose_last.splitlines()
-                if ln.strip() and not ln.strip().startswith("```")
-            ),
-            "",
-        )
+        first_line = ""
+        in_code_last = False
+        for ln in prose_last.splitlines():
+            st = ln.strip()
+            if _FENCE_LINE_RE.match(st):
+                in_code_last = not in_code_last
+                continue
+            if in_code_last or not st:
+                continue
+            if _SHELL_NOISE_RE.search(st):
+                continue
+            cand = _DECORATIVE_EMOJI_RE.sub("", st.strip("#* -")).strip()
+            if not cand or len(cand) < 4:
+                continue
+            if _GREETING_LINE_RE.match(cand) or _CONVERSATIONAL_HEADING_RE.match(cand):
+                continue
+            first_line = cand
+            break
         if first_line:
-            notes.append(f"**{topic_label}:** {first_line[:180]}")
+            notes.append(f"**{topic_label}:** {_safe_truncate_heading(first_line, 180)}")
 
     if step_concepts:
         observations.append(
@@ -806,7 +873,13 @@ async def observe_study_memory(
         new_observations=_as_str_list(extracted.get("observations")),
         today=today,
     )
-    new_notes_md = _merge_notes_md(study.notes_md, _as_str_list(extracted.get("notes")))
+    raw_notes = _as_str_list(extracted.get("notes"))
+    clean_notes = [
+        n
+        for n in raw_notes
+        if not _GREETING_LINE_RE.match(_DECORATIVE_EMOJI_RE.sub("", n.split(":", 1)[-1]).strip("*_ "))
+    ]
+    new_notes_md = _merge_notes_md(study.notes_md, clean_notes)
 
     new_memory_md = _redact(new_memory_md)
     new_notes_md = _redact(new_notes_md)
@@ -817,7 +890,12 @@ async def observe_study_memory(
     # Enrich the focused step notebook (steps/<item>.md) without overwriting manual notes
     if focus_item_id and any(it.id == focus_item_id for it in study.roadmap_items):
         notebook = storage.get_step_notebook(slug, focus_item_id)
-        step_concepts = _as_str_list(extracted.get("step_concepts"))
+        step_concepts = [
+            _safe_truncate_heading(c, 100)
+            for raw_c in _as_str_list(extracted.get("step_concepts"))
+            for c in [_clean_heading_text(raw_c)]
+            if _is_conceptual_heading(c)
+        ]
         step_examples = _as_str_list(extracted.get("step_examples"))
         step_hits = _as_str_list(extracted.get("step_hits"))
         step_doubts = _as_str_list(extracted.get("step_doubts"))
