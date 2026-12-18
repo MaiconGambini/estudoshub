@@ -2882,30 +2882,32 @@ details.draft div {
 }
 
 /* ---------- Brand lockup ---------- */
+/* Marca "Erro aparado" + wordmark de uma cor só. Lime fica na marca. */
 .eh-brand-lockup {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   text-decoration: none;
   color: var(--tx);
   flex: none;
 }
 .eh-brand-lockup--sm {
-  gap: 8px;
+  gap: 7px;
 }
 .eh-brand-lockup--lg {
-  gap: 12px;
+  gap: 11px;
 }
 .eh-brand-mark {
   display: block;
   flex: none;
 }
-.eh-wordmark span {
-  color: var(--ac);
-}
-.brand {
-  font-weight: 700;
-  letter-spacing: -0.04em;
+.eh-wordmark {
+  font-family: var(--f-ui);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--tx);
+  white-space: nowrap;
 }
 
 /* ---------- Topbars (Hub e Sala) ---------- */
@@ -4628,6 +4630,8 @@ details.draft {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .unlock-banner-head {
@@ -4685,6 +4689,13 @@ details.draft {
   border-color: var(--ac);
   color: var(--ac-ink);
   font-weight: 600;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.3;
+  height: auto;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 
 .unlock-banner-cta:hover {
@@ -5959,4 +5970,851 @@ details.draft {
 .hi-challenge-dot.is-locked {
   color: var(--dim);
   opacity: 0.55;
+}
+
+/* ---------- Estúdio Prático (split view universal) ---------- */
+.center.eh-studio-split {
+  display: grid;
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "tabs tabs"
+    "chat work"
+    "composer work";
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.center.eh-studio-split .center-tabs {
+  grid-area: tabs;
+}
+.center.eh-studio-split .stage,
+.eh-studio-chat-col {
+  grid-area: chat;
+  min-width: 0;
+  min-height: 0;
+}
+.center.eh-studio-split .composer {
+  grid-area: composer;
+  min-width: 0;
+}
+.center.eh-studio-split .eh-studio-work-col {
+  grid-area: work;
+}
+.eh-studio-work-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+.eh-studio-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 10px;
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--mu);
+  background: var(--s1);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.16s var(--ease), color 0.16s var(--ease),
+    background-color 0.16s var(--ease);
+}
+.eh-studio-toggle:hover {
+  color: var(--tx);
+  border-color: var(--line-strong);
+}
+.eh-studio-toggle.is-active,
+.eh-studio-toggle[aria-pressed="true"] {
+  color: var(--ac);
+  border-color: var(--ac);
+  background: var(--ac-soft);
+}
+
+.eh-studio-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--tx);
+}
+.eh-studio-pane-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.eh-studio-pane-tabs button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  font-family: var(--f-ui);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mu);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color 0.16s var(--ease), background-color 0.16s var(--ease),
+    border-color 0.16s var(--ease);
+}
+.eh-studio-pane-tabs button:hover {
+  color: var(--tx);
+}
+.eh-studio-pane-tabs button[aria-selected="true"],
+.eh-studio-pane-tabs button[aria-pressed="true"] {
+  color: var(--ac);
+  background: var(--ac-soft);
+  border-color: rgba(200, 242, 91, 0.32);
+}
+.eh-studio-pane-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 14px 24px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.eh-studio-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--s1);
+}
+.eh-studio-card-head,
+.eh-studio-section-head,
+.eh-studio-console-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.eh-studio-eyebrow {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mu);
+}
+.eh-studio-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  color: var(--mu);
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-variant-numeric: tabular-nums;
+}
+.eh-studio-badge.is-pass {
+  color: var(--ac);
+  border-color: rgba(200, 242, 91, 0.4);
+  background: var(--ac-soft);
+}
+.eh-studio-badge.is-fail {
+  color: var(--f);
+  border-color: rgba(255, 143, 112, 0.4);
+  background: var(--f-soft);
+}
+
+.eh-studio-task-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.eh-studio-task-title,
+.eh-studio-card-title,
+.eh-studio-focus-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--tx);
+}
+.eh-studio-task-prompt {
+  max-height: 140px;
+  overflow: auto;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--mu);
+}
+.eh-studio-sandbox-hint,
+.eh-studio-learned-empty {
+  margin: 0;
+  font-size: 12px;
+}
+.eh-studio-editor {
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  overflow: hidden;
+  background: var(--bg);
+}
+.eh-studio-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.eh-studio-actions .btn {
+  min-height: 30px;
+  font-size: 12.5px;
+  padding: 0 11px;
+}
+.eh-studio-run-tests {
+  background: var(--ac);
+  border-color: var(--ac);
+  color: var(--ac-ink);
+  font-weight: 600;
+}
+.eh-studio-run-tests:hover:not(:disabled) {
+  background: var(--ac-hover);
+  border-color: var(--ac-hover);
+}
+.eh-studio-run-code {
+  border-color: var(--line-strong);
+}
+
+.eh-studio-console {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--s1);
+}
+.eh-studio-console-empty {
+  margin: 0;
+  font-size: 12px;
+}
+.eh-studio-result-block {
+  display: grid;
+  gap: 7px;
+}
+.eh-studio-run-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  color: var(--mu);
+}
+.eh-studio-error {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--f);
+  background: var(--f-soft);
+  border: 1px solid rgba(255, 143, 112, 0.3);
+  border-radius: 6px;
+  padding: 6px 8px;
+  white-space: pre-wrap;
+}
+.eh-studio-test-list {
+  display: grid;
+  gap: 5px;
+}
+.eh-studio-test-chip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-family: var(--f-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.eh-studio-test-chip.is-pass {
+  color: var(--ac);
+  border-color: rgba(200, 242, 91, 0.35);
+  background: rgba(200, 242, 91, 0.07);
+}
+.eh-studio-test-chip.is-fail {
+  color: var(--f);
+  border-color: rgba(255, 143, 112, 0.35);
+  background: var(--f-soft);
+}
+.eh-studio-test-name {
+  font-weight: 600;
+}
+.eh-studio-test-detail {
+  font-size: 11px;
+  color: var(--mu);
+  word-break: break-word;
+}
+.eh-studio-mastered-banner {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ac);
+  background: var(--ac-soft);
+  color: var(--ac);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.eh-studio-stdout,
+.eh-studio-stderr {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-family: var(--f-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 190px;
+  overflow: auto;
+}
+.eh-studio-stdout {
+  color: var(--tx);
+}
+.eh-studio-stderr {
+  color: var(--f);
+}
+.eh-studio-diagnostics {
+  display: grid;
+  gap: 4px;
+}
+.eh-studio-diagnostics ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 3px;
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+}
+.eh-studio-diagnostics li.is-error {
+  color: var(--f);
+}
+.eh-studio-diagnostics li.is-warning {
+  color: var(--c);
+}
+
+.eh-studio-status-pill {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--mu);
+  background: var(--bg);
+}
+.eh-studio-status-pill.is-studying {
+  color: var(--p);
+  border-color: rgba(120, 175, 255, 0.35);
+}
+.eh-studio-status-pill.is-practicing {
+  color: var(--c);
+  border-color: rgba(244, 190, 87, 0.35);
+}
+.eh-studio-status-pill.is-mastered {
+  color: var(--ac);
+  border-color: rgba(200, 242, 91, 0.4);
+  background: var(--ac-soft);
+}
+.eh-studio-launchers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 6px;
+}
+.eh-studio-launcher {
+  min-height: 32px;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 12px;
+  padding: 0 10px;
+}
+.eh-studio-criteria {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--mu);
+}
+.eh-studio-learned {
+  display: grid;
+  gap: 8px;
+}
+.eh-studio-learned-list {
+  display: grid;
+  gap: 8px;
+}
+.eh-studio-learned-card {
+  display: grid;
+  gap: 5px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--ac);
+  border-radius: 8px;
+  background: var(--s1);
+}
+.eh-studio-learned-concept {
+  font-size: 13px;
+  color: var(--tx);
+}
+.eh-studio-learned-one-liner {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--tx);
+}
+.eh-studio-learned-example {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--tx);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+}
+.eh-studio-learned-example.is-text {
+  font-family: var(--f-ui);
+  font-size: 12px;
+  color: var(--mu);
+}
+.eh-studio-learned-gotcha {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--f);
+  background: var(--f-soft);
+  border: 1px solid rgba(255, 143, 112, 0.28);
+  border-radius: 6px;
+  padding: 4px 7px;
+}
+
+@media (max-width: 980px) {
+  .center.eh-studio-split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto minmax(200px, 44%);
+    grid-template-areas:
+      "tabs"
+      "chat"
+      "composer"
+      "work";
+  }
+  .center.eh-studio-split .eh-studio-work-col {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* ==========================================================================
+   Separadores visuais por pergunta/turno no chat (alta legibilidade)
+   ========================================================================== */
+.eh-msg-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.eh-turn-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 4px;
+}
+.eh-turn-divider::before,
+.eh-turn-divider::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--line-strong, #2c3442) 15%,
+    var(--line-strong, #2c3442) 85%,
+    transparent
+  );
+}
+.eh-turn-divider::before {
+  flex: 0 0 18px;
+  background: var(--line-strong, #2c3442);
+}
+
+.eh-turn-pill {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--p, #78afff);
+  background: rgba(120, 175, 255, 0.08);
+  border: 1px solid rgba(120, 175, 255, 0.28);
+  border-radius: 999px;
+  padding: 2px 10px;
+  white-space: nowrap;
+}
+
+.msg.me {
+  background: rgba(120, 175, 255, 0.055);
+  border: 1px solid rgba(120, 175, 255, 0.22);
+  border-left: 3px solid var(--p, #78afff);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.msg.ai {
+  padding: 6px 4px 12px;
+}
+
+.msg .who {
+  flex-wrap: wrap;
+}
+
+.eh-msg-time {
+  color: var(--mu, #8d96a3);
+  font-size: 11px;
+}
+
+.eh-msg-activity-badge {
+  margin-left: auto;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong, #2c3442);
+  background: var(--s2, #161a22);
+  color: var(--tx, #e9ecf0);
+  white-space: nowrap;
+}
+.eh-msg-activity-badge.tone-drill,
+.eh-msg-activity-badge.tone-takeaway {
+  color: var(--ac, #c8f25b);
+  background: rgba(200, 242, 91, 0.1);
+  border-color: rgba(200, 242, 91, 0.35);
+}
+.eh-msg-activity-badge.tone-quiz {
+  color: var(--p, #78afff);
+  background: rgba(120, 175, 255, 0.1);
+  border-color: rgba(120, 175, 255, 0.35);
+}
+.eh-msg-activity-badge.tone-checkpoint {
+  color: var(--c, #f4be57);
+  background: rgba(244, 190, 87, 0.1);
+  border-color: rgba(244, 190, 87, 0.35);
+}
+
+/* ---------- Lesson Next Chips (Aula → Prática) ---------- */
+.eh-lesson-next-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.eh-lesson-chip {
+  appearance: none;
+  font: 500 12.5px/1 var(--f-ui);
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--s2);
+  color: var(--tx);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background 160ms var(--ease), border-color 160ms var(--ease),
+    color 160ms var(--ease), transform 160ms var(--ease);
+}
+
+.eh-lesson-chip:hover {
+  background: var(--s3);
+  border-color: var(--line-max);
+}
+
+.eh-lesson-chip:active {
+  transform: translateY(1px);
+}
+
+.eh-lesson-chip:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+
+.eh-lesson-chip.is-primary {
+  background: var(--ac);
+  border-color: var(--ac);
+  color: var(--ac-ink);
+  font-weight: 600;
+}
+
+.eh-lesson-chip.is-primary:hover {
+  background: var(--ac-hover);
+  border-color: var(--ac-hover);
+}
+
+/* =====================================================================
+   Identidade "Erro aparado"
+   Lime = dominado, acerto verificado e CTA principal. Seleção, abas,
+   navegação e item ativo usam neutros. Acerto ✓ lime, erro ✕ coral.
+   ===================================================================== */
+:root {
+  --sel-bg: var(--s3);
+  --sel-line: var(--line-max);
+  --sel-tx: var(--tx);
+}
+
+/* ---------- Header: marca alinhada à coluna do conteúdo ---------- */
+.app-top {
+  min-height: 64px;
+  padding-block: 12px;
+  padding-inline: max(
+    clamp(20px, 4vw, 48px),
+    calc((100% - 1240px) / 2 + clamp(20px, 4vw, 48px))
+  );
+}
+.topbar {
+  min-height: 52px;
+}
+.brand-link {
+  border-radius: 8px;
+}
+.greet h1 {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+
+/* ---------- Estágio do tutor: pill neutra, cor vem do estágio ---------- */
+.stage-ind {
+  border-color: var(--line-strong);
+  background: var(--s1);
+  color: var(--mu);
+  font-weight: 500;
+}
+.stage-ind i {
+  border-radius: 50%;
+}
+
+/* ---------- Seleção e navegação: neutro ---------- */
+.seg button[aria-pressed="true"],
+.seg button[aria-selected="true"],
+.seg button[aria-checked="true"],
+.hi-mode-btn.active,
+.notebook-tab.active,
+.arena-left-tabs button.is-active,
+.arena-console-tabs button.is-active,
+.eh-studio-pane-tabs button[aria-selected="true"],
+.eh-studio-pane-tabs button[aria-pressed="true"] {
+  color: var(--sel-tx);
+  background: var(--sel-bg);
+}
+.arena-left-tabs button.is-active,
+.arena-console-tabs button.is-active,
+.tabs button[aria-selected="true"] {
+  background: none;
+  border-bottom-color: var(--tx);
+}
+.eh-studio-pane-tabs button[aria-selected="true"],
+.eh-studio-pane-tabs button[aria-pressed="true"] {
+  border-color: var(--sel-line);
+}
+.btn[aria-pressed="true"],
+.code-btn[aria-pressed="true"],
+.eh-studio-toggle.is-active,
+.eh-studio-toggle[aria-pressed="true"],
+.snip.mod[aria-pressed="true"],
+.qa-rev-pill.active,
+.steps span.on,
+.arena-case-pill.is-active {
+  color: var(--sel-tx);
+  border-color: var(--sel-line);
+  background: var(--sel-bg);
+}
+.btn-primary[aria-pressed="true"] {
+  color: var(--ac-ink);
+  background: var(--ac);
+  border-color: var(--ac);
+}
+.chips button[aria-pressed="true"] {
+  color: var(--sel-tx);
+  border-color: var(--sel-line);
+  background: var(--sel-bg);
+}
+.snip.mod:hover,
+.card-new:hover,
+.subguide-create-btn:hover:not(:disabled),
+.hi-placement-btn:hover {
+  color: var(--tx);
+  border-color: var(--line-max);
+}
+.hi-sub-chat-btn:hover {
+  color: var(--tx);
+}
+.arena-diff-pill.is-active {
+  box-shadow: inset 0 -2px 0 var(--tx);
+}
+
+/* Item ativo de lista: fundo elevado + borda de 1px, sem barra colorida */
+.subitem-row.active,
+.subitem-row.subitem-active,
+.phase-row.cur,
+.hi-challenge-row.is-active {
+  background: var(--s2);
+  border-color: var(--line-max);
+  box-shadow: none;
+}
+.phase-row.cur .n {
+  color: var(--tx);
+}
+.file.in-ctx {
+  background: var(--s2);
+}
+.hi-challenge-row {
+  border-color: var(--line-strong);
+  background: transparent;
+}
+.hi-challenge-row:hover {
+  border-color: var(--line-max);
+  background: var(--s2);
+}
+
+/* Escolhas de quiz e cards de opção: selecionar não é acertar */
+.opt[aria-checked="true"],
+.opt[aria-pressed="true"],
+.opt.selected,
+.choice label.checked,
+.choice-3-card.checked {
+  border-color: var(--sel-line);
+  background: var(--sel-bg);
+}
+.opt[aria-checked="true"] .l,
+.opt[aria-pressed="true"] .l,
+.opt.selected .l,
+.choice-3-icon {
+  color: var(--tx);
+}
+.choice-3-card.checked::after {
+  background: var(--tx);
+}
+
+/* Rótulos e ícones decorativos saem do lime */
+.av.ai {
+  background: var(--s2);
+  color: var(--mu);
+  border: 1px solid var(--line-strong);
+}
+.qa-kind svg,
+.eh-eval-tag,
+.arena-module-tag,
+.arena-example-head,
+.hi-challenge-icon {
+  color: var(--mu);
+}
+.arena-ai-head {
+  color: var(--tx);
+}
+.eh-msg-activity-badge.tone-drill,
+.eh-msg-activity-badge.tone-takeaway {
+  color: var(--mu);
+  background: var(--s2);
+  border-color: var(--line-strong);
+}
+.split:hover::before,
+.split:focus-visible::before,
+.split.active::before,
+.split:hover::after,
+.split:focus-visible::after,
+.split.active::after {
+  background: var(--line-max);
+}
+
+/* Cards: sem barra lateral colorida de 3px */
+.hero-card::before,
+.eval-card::before,
+.eh-eval-card::before {
+  content: none;
+}
+
+/* ---------- Feedback ✓ / ✕ ---------- */
+.opt.right {
+  border-color: rgba(200, 242, 91, 0.5);
+  background: rgba(200, 242, 91, 0.07);
+}
+.opt.right .l {
+  background: var(--ac);
+  color: var(--ac-ink);
+}
+.opt.wrong {
+  border-color: rgba(255, 143, 112, 0.55);
+  background: rgba(255, 143, 112, 0.07);
+}
+.opt.wrong .l {
+  background: var(--f);
+  color: var(--ac-ink);
+}
+.reveal.ok,
+.reveal.bad {
+  box-shadow: none;
+  border: 1px solid var(--line-strong);
+}
+.reveal.ok {
+  border-color: rgba(200, 242, 91, 0.32);
+}
+.reveal.bad {
+  border-color: rgba(255, 143, 112, 0.36);
+}
+.reveal.ok::before,
+.reveal.bad::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  vertical-align: -1px;
+  background: currentColor;
+}
+/* ✓ com a geometria da marca: 90°, ponta reta, quina viva */
+.reveal.ok::before {
+  color: var(--ac);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.9 8.4 6.5 12 13.1 5.4' fill='none' stroke='%23000' stroke-width='2.4' stroke-linejoin='miter'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.9 8.4 6.5 12 13.1 5.4' fill='none' stroke='%23000' stroke-width='2.4' stroke-linejoin='miter'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.reveal.bad::before {
+  color: var(--f);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5' fill='none' stroke='%23000' stroke-width='2.4'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5' fill='none' stroke='%23000' stroke-width='2.4'/%3E%3C/svg%3E") center / contain no-repeat;
 }
