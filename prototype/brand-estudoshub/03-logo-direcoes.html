@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EstudosHub · Direções de logo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0a0c0f;--s1:#11141a;--s2:#1a1f27;--s3:#222833;
+  --line:#252b35;--line-strong:#323a46;--line-max:#424c5c;
+  --tx:#e9ecf0;--mu:#8d96a3;--dim:#7a8390;
+  --ac:#c8f25b;--ac-ink:#0a0c0f;
+  --f:#ff8f70;
+  --sans:"Hanken Grotesk",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,monospace;
+  --ease:cubic-bezier(0.22,1,0.36,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--bg);color-scheme:dark;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+body{font-family:var(--sans);font-size:16px;line-height:1.55;color:var(--tx);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+::selection{background:rgba(200,242,91,.28);color:#fff}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px;border-radius:6px}
+svg{display:block}
+
+main{max-width:1240px;margin:0 auto;padding:clamp(48px,8vw,104px) clamp(20px,4vw,48px) 128px}
+
+/* abertura */
+.intro{max-width:760px}
+.intro h1{font-size:clamp(2.4rem,5.2vw,4rem);font-weight:600;letter-spacing:-0.035em;line-height:1.02;text-wrap:balance}
+.intro p{margin-top:24px;color:var(--mu);font-size:1.125rem;max-width:62ch}
+.intro p strong{color:var(--tx);font-weight:500}
+
+/* diagnostico */
+.now{margin-top:72px;display:grid;grid-template-columns:minmax(0,280px) minmax(0,1fr);gap:40px;align-items:start;padding-top:40px;border-top:1px solid var(--line)}
+.now h2,.close h2{font-size:1.5rem;font-weight:600;letter-spacing:-0.02em}
+.now-stage{display:flex;gap:24px;align-items:flex-end;margin-top:24px}
+.now-stage .big{width:120px;height:120px;border:1px solid var(--line);border-radius:16px;display:grid;place-items:center}
+.now ul{list-style:none;display:grid;gap:14px;max-width:66ch}
+.now li{color:var(--mu);padding-left:20px;position:relative}
+.now li::before{content:"";position:absolute;left:0;top:.72em;width:8px;height:1px;background:var(--f)}
+.now li strong{color:var(--tx);font-weight:500}
+.banned{margin-top:28px;color:var(--dim);font-size:.9375rem}
+.banned s{text-decoration-color:var(--f);text-decoration-thickness:1px;color:var(--mu)}
+
+/* direcoes */
+.dir{margin-top:112px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:clamp(32px,5vw,72px);align-items:start}
+.stage{position:sticky;top:32px;aspect-ratio:1;border:1px solid var(--line);border-radius:20px;display:grid;place-items:center;overflow:hidden;background:var(--bg)}
+.stage .hero{width:62%;height:62%;position:relative}
+.stage .hero svg{width:100%;height:100%;overflow:visible}
+.stage .guide{position:absolute;inset:0;opacity:0;transition:opacity .4s var(--ease)}
+.stage.is-guide .guide{opacity:1}
+.stage.is-guide .mark-layer{opacity:.42;transition:opacity .4s var(--ease)}
+.mark-layer{transition:opacity .4s var(--ease)}
+.toggle{position:absolute;left:16px;bottom:16px;font:500 .8125rem/1 var(--sans);color:var(--mu);background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer;transition:color .16s var(--ease),border-color .16s var(--ease)}
+.toggle:hover{color:var(--tx);border-color:var(--line-max)}
+.toggle[aria-pressed="true"]{color:var(--ac);border-color:var(--line-max)}
+
+.body h2{font-size:clamp(2rem,3.6vw,2.75rem);font-weight:600;letter-spacing:-0.03em;line-height:1.05}
+.body .idea{margin-top:20px;font-size:1.1875rem;line-height:1.5;max-width:58ch;text-wrap:pretty}
+.notes{margin-top:32px;display:grid;gap:20px;max-width:62ch}
+.notes h3{font-size:.875rem;font-weight:600;color:var(--tx)}
+.notes p,.notes li{color:var(--mu);font-size:.9375rem}
+.notes ul{list-style:none;display:grid;gap:6px;margin-top:4px}
+.notes li{padding-left:18px;position:relative}
+.notes li::before{content:"";position:absolute;left:2px;top:.7em;width:6px;height:6px;border:1px solid var(--line-max);border-radius:1px}
+
+.use{margin-top:40px;display:grid;gap:12px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:0 16px;height:52px}
+.bar.sm{height:44px;background:var(--bg)}
+.bar .where{font:400 .75rem/1 var(--mono);color:var(--dim)}
+.lockup{display:inline-flex;align-items:center;gap:9px}
+.wm{font-weight:600;letter-spacing:-0.02em;line-height:1;color:var(--tx)}
+
+/* grifo */
+.hl{display:inline-grid;line-height:1.2;
+  --poly:polygon(.3em 50%,100% 50%,calc(100% - .3em) 90%,0 90%)}
+.hl>*{grid-area:1/1;padding:0 .34em}
+.hl-band{background:var(--ac);clip-path:var(--poly)}
+.hl-base{color:var(--tx);clip-path:inset(0 0 50% 0)}
+.hl-ink{color:var(--ac-ink);clip-path:var(--poly)}
+
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:12px;flex:1 1 320px}
+.strip{border-radius:12px;padding:8px 8px 0;display:flex;align-items:flex-end}
+.strip.dark{background:#11141a;border:1px solid var(--line)}
+.strip.light{background:#dee1e6}
+.tab{display:flex;align-items:center;gap:8px;padding:8px 12px 10px;border-radius:8px 8px 0 0;font-size:12px;white-space:nowrap;overflow:hidden;width:100%}
+.strip.dark .tab{background:#1a1f27;color:#c9ced6}
+.strip.light .tab{background:#fff;color:#202124}
+.tiles{display:flex;gap:12px}
+.tile{width:88px;height:88px;border-radius:14px;display:grid;place-items:center;border:1px solid var(--line)}
+.tile.lime{background:var(--ac);border-color:var(--ac)}
+.tile.paper{background:#e9ecf0;border-color:#e9ecf0}
+.tile-cap{font:400 .6875rem/1 var(--mono);color:var(--dim);margin-top:8px;text-align:center}
+
+.close{margin-top:128px;padding-top:40px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,280px) minmax(0,1fr);gap:40px}
+.close .text{display:grid;gap:16px;max-width:64ch;color:var(--mu)}
+.close .text strong{color:var(--tx);font-weight:500}
+.close .text p:first-child{font-size:1.1875rem;color:var(--tx)}
+
+@media (max-width:960px){
+  .dir,.now,.close{grid-template-columns:1fr}
+  .stage{position:relative;top:0;max-width:520px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header class="intro">
+    <h1>Cinco ideias de marca para o EstudosHub</h1>
+    <p>Cada uma parte de algo que <strong>só este produto faz</strong>: revisão espaçada, rubrica ✓/✕, gate de maestria, cadernos em Markdown. Paleta e fonte ficam as do app. Use o botão <strong>Construção</strong> em cada palco para ver a geometria que dá pra copiar no papel.</p>
+  </header>
+
+  <section class="now" aria-labelledby="now-h">
+    <div>
+      <h2 id="now-h">O que tem hoje</h2>
+      <div class="now-stage">
+        <div class="big" data-mark="atual" data-px="72"></div>
+        <div data-mark="atual" data-px="20"></div>
+        <div data-mark="atual" data-px="16"></div>
+      </div>
+    </div>
+    <div>
+      <ul>
+        <li><strong>Hexágono com nós é o vocabulário de “rede”</strong>: blockchain, IoT, devtools. Não diz estudo, nem nada que o EstudosHub faça de diferente.</li>
+        <li><strong>Sete círculos e seis traços em 20px viram borrão.</strong> No favicon a ideia desaparece; sobra um ponto lime.</li>
+        <li><strong>“Estudos” + “Hub” em duas cores</strong> é a assinatura herdada da identidade anterior. Gasta o lime no nome, quando no app lime quer dizer “dominado”.</li>
+        <li><strong>700 com −0.04em</strong> encosta as letras no tamanho sm do StudyRoomView.</li>
+      </ul>
+      <p class="banned">Fora da mesa: <s>capelo</s> <s>livro aberto</s> <s>lâmpada</s> <s>cérebro</s> <s>coruja</s> <s>foguete</s> <s>lápis</s> <s>rede de nós</s> <s>faísca de IA</s> <s>balão de chat</s> <s>gradiente</s></p>
+    </div>
+  </section>
+
+  <div id="dirs"></div>
+
+  <section class="close" aria-labelledby="close-h">
+    <h2 id="close-h">Se fosse minha escolha</h2>
+    <div class="text">
+      <p>Intervalo como marca. Marca-texto como gesto da interface.</p>
+      <p><strong>Intervalo</strong> é a única das cinco que é ao mesmo tempo uma letra, um fato do produto e um favicon legível. O lime volta a significar o que significa no app: o que ficou.</p>
+      <p><strong>Marca-texto</strong> não precisa ser logo para valer: a faixa chanfrada pode virar o destaque de termo nos cadernos e a cor de seleção, que já é lime.</p>
+      <p><strong>Wordmark</strong>: “EstudosHub” numa cor só, Hanken 600, −0.02em. Sem split de cor. Lime só na marca.</p>
+      <p><strong>Erro aparado</strong> fica em segundo: história mais forte, mas mais perto de logo de app de tarefas.</p>
+    </div>
+  </section>
+</main>
+
+<script>
+const S = {
+  dark:  {fg:'#e9ecf0', ac:'#c8f25b', dim:'#5a6472', ink:'#0a0c0f'},
+  lime:  {fg:'#0a0c0f', ac:'#0a0c0f', dim:'rgba(10,12,15,.32)', ink:'#c8f25b'},
+  paper: {fg:'#0a0c0f', ac:'#0a0c0f', dim:'rgba(10,12,15,.3)', ink:'#e9ecf0'},
+};
+let uid = 0;
+const MONO = 'font-family="JetBrains Mono, monospace" fill="#8d96a3" font-size="1.25"';
+
+const MARKS = {
+  atual(s){ return {vb:32, body:`
+    <path d="M16 5 25.5 10.5V21.5L16 27 6.5 21.5V10.5Z" fill="none" stroke="${s.dim}" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M16 16V5M16 16 25.5 21.5M16 16 6.5 21.5" fill="none" stroke="${s.ac}" stroke-width="2" stroke-linecap="round"/>
+    <g fill="${s.fg}"><circle cx="16" cy="5" r="2.5"/><circle cx="25.5" cy="10.5" r="2.5"/><circle cx="25.5" cy="21.5" r="2.5"/><circle cx="16" cy="27" r="2.5"/><circle cx="6.5" cy="21.5" r="2.5"/><circle cx="6.5" cy="10.5" r="2.5"/></g>
+    <circle cx="16" cy="16" r="4.5" fill="${s.ac}"/>`}; },
+
+  // E com bracos espacados 1:2:4 (calendario SM-2). Corte optico de 3 bracos (1:2) abaixo de 24px.
+  intervalo(s, px){
+    if (px && px <= 20) return {vb:16, body:`
+      <rect x="2" y="2" width="3" height="12" fill="${s.fg}"/>
+      <rect x="5" y="2" width="9" height="2" fill="${s.fg}"/>
+      <rect x="5" y="6" width="9" height="2" fill="${s.fg}"/>
+      <rect x="5" y="12" width="9" height="2" fill="${s.ac}"/>`};
+    return {vb:32, body:`
+      <rect x="6" y="5" width="4" height="22" fill="${s.fg}"/>
+      <rect x="10" y="5" width="16" height="3" fill="${s.fg}"/>
+      <rect x="10" y="9.43" width="16" height="3" fill="${s.fg}"/>
+      <rect x="10" y="15.29" width="16" height="3" fill="${s.fg}"/>
+      <rect x="10" y="24" width="16" height="3" fill="${s.ac}"/>`};
+  },
+
+  // X cuja metade de cima vira check; as pernas de baixo ficam cinza.
+  erro(s){ return {vb:32, body:`<g transform="translate(0 -2.5)">
+    <path d="M15.55 24.55 19.72 28.72M10.64 24.72 6.78 29.18" stroke="${s.dim}" stroke-width="4" fill="none"/>
+    <path d="M7 16 13 22 26 7" stroke="${s.ac}" stroke-width="4" fill="none" stroke-miterlimit="10"/></g>`}; },
+
+  // "e" grifado pela metade com ponta chanfrada.
+  marca(s){ const id = 'g' + (++uid); const band = '8,18 29,18 26,29 5,29';
+    const e = (c) => `<text x="16.5" y="27.5" text-anchor="middle" font-family="Hanken Grotesk, sans-serif" font-weight="600" font-size="35" fill="${c}">e</text>`;
+    return {vb:32, body:`
+    <defs><clipPath id="${id}"><polygon points="${band}"/></clipPath></defs>
+    ${e(s.fg)}<polygon points="${band}" fill="${s.ac}"/>
+    <g clip-path="url(#${id})">${e(s.ink)}</g>`}; },
+
+  // # inclinado 6 graus com a celula central preenchida.
+  cerquilha(s){ return {vb:32, body:`
+    <polygon points="11.77,11 21.77,11 20.73,21 10.73,21" fill="${s.ac}"/>
+    <path d="M12.5 4 10 28M22.5 4 20 28M4 11H28M4 21H28" stroke="${s.fg}" stroke-width="3.25" fill="none"/>`}; },
+
+  // curva do esquecimento com duas revisoes; cada queda mais suave.
+  curva(s){ return {vb:32, body:`
+    <path d="M4 6C5.5 14 7.5 19 11 20V6C13 13 15.5 15.5 19 16V6C21.5 9.5 24 11 28 11.5" stroke="${s.ac}" stroke-width="2.75" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`}; },
+};
+
+const GUIDES = {
+  intervalo: `
+    <text x="27.4" y="9.1" ${MONO}>1u</text>
+    <text x="27.4" y="14.3" ${MONO}>2u</text>
+    <text x="27.4" y="21.6" ${MONO}>4u</text>
+    <path d="M26.6 8v1.43M26.6 12.43v2.86M26.6 18.29V24" stroke="#c8f25b" stroke-width=".18"/>
+    <text x="6" y="30" ${MONO}>haste 4 · braço 3 · u = 10/7</text>`,
+  erro: `<g transform="translate(0 -2.5)">
+    <path d="M1 10 22 31M31 1.25 4.5 31.8" stroke="#8d96a3" stroke-width=".12" stroke-dasharray=".5 .5" fill="none"/>
+    <circle cx="13" cy="22" r="1.4" fill="none" stroke="#c8f25b" stroke-width=".18"/>
+    <text x="14.8" y="22.6" ${MONO}>V</text>
+    <text x="20" y="5" ${MONO}>acerto</text>
+    <text x="21" y="31.4" ${MONO}>erro aparado</text></g>`,
+  marca: `
+    <path d="M0 18H32M0 29H32" stroke="#8d96a3" stroke-width=".12" stroke-dasharray=".5 .5"/>
+    <path d="M26 29 29 18" stroke="#c8f25b" stroke-width=".18"/>
+    <text x="28.6" y="31.2" ${MONO}>15°</text>
+    <text x=".4" y="6" ${MONO}>grifo cobre a metade de baixo</text>`,
+  cerquilha: `
+    <path d="M12.5 4V28" stroke="#8d96a3" stroke-width=".12" stroke-dasharray=".5 .5"/>
+    <text x="13" y="3" ${MONO}>6°</text>
+    <text x="10.2" y="31" ${MONO}>centro = hub</text>`,
+  curva: `
+    <path d="M2 6H30" stroke="#8d96a3" stroke-width=".12" stroke-dasharray=".5 .5"/>
+    <text x=".4" y="5" ${MONO}>100%</text>
+    <text x="9" y="3.4" ${MONO}>rev 1</text>
+    <text x="17" y="3.4" ${MONO}>rev 2</text>
+    <text x="17" y="24" ${MONO}>cada queda mais lenta</text>`,
+};
+
+function svg(name, scheme, px){
+  const m = MARKS[name](S[scheme], px);
+  return `<svg viewBox="0 0 ${m.vb} ${m.vb}" width="${px}" height="${px}" aria-hidden="true" focusable="false">${m.body}</svg>`;
+}
+// favicon em tile escuro: sobrevive tanto em aba escura quanto clara.
+function tile(name, px){
+  const m = MARKS[name](S.dark, px);
+  const k = 24 / m.vb;
+  return `<svg viewBox="0 0 32 32" width="${px}" height="${px}" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="7" fill="#0a0c0f"/><g transform="translate(4 4) scale(${k})">${m.body}</g></svg>`;
+}
+function lockup(d, iconPx, wmPx){
+  if (d.id === 'marca') return `<span class="wm hl" style="font-size:${wmPx}px"><span class="hl-band"></span><span class="hl-base">EstudosHub</span><span class="hl-ink" aria-hidden="true">EstudosHub</span></span>`;
+  return `<span class="lockup">${svg(d.id,'dark',iconPx)}<span class="wm" style="font-size:${wmPx}px">EstudosHub</span></span>`;
+}
+
+const DIRS = [
+  { id:'intervalo', name:'Intervalo',
+    idea:'Um E cujos braços se afastam em 1 : 2 : 4, o calendário da revisão espaçada desenhado como letra. O último braço, o intervalo mais longo, é o único lime: o que ficou.',
+    own:'Ninguém mais pode reivindicar esse ritmo sem copiar a fila de revisão do produto. E é uma letra antes de ser conceito: lê como “E” mesmo para quem nunca ouviu falar de SM-2.',
+    risk:'Com quatro braços o primeiro vão some abaixo de 24px, então precisa de corte óptico: versão de três braços (1 : 2) no favicon e no header sm, já aplicada aqui. Sem a haste vira ícone de menu.',
+    sketch:['Braços encurtando de cima para baixo, como memória que firma','Haste lime em vez do último braço','O ritmo 1 : 2 : 4 fora do logo: loader, espaçamento da fila de revisões'] },
+  { id:'erro', name:'Erro aparado',
+    idea:'Um ✕ cuja metade de cima vira ✓. As duas pernas cinza embaixo são o erro que sustenta o acerto: o gate de maestria num glifo só, nada fica lime sem tentativa antes.',
+    own:'A rubrica das tentativas já usa ✓ e ✕. Marca e interface falam com os mesmos dois sinais e se explicam uma à outra.',
+    risk:'Um ✓ sozinho é logo de app de tarefas. Se as pernas cinza ficarem fracas demais, ou sumirem no favicon, a ideia morre. Em uma cor, o cinza vira 30% da tinta, nunca zero.',
+    sketch:['Braço longo mais deitado (mais calmo) ou mais em pé (mais urgente)','Pernas do erro mais curtas, quase só tocos','Vértice deslocado para cima, o ✕ mais visível'] },
+  { id:'marca', name:'Marca-texto',
+    idea:'#c8f25b já é cor de marca-texto. A marca é o gesto de grifar: uma faixa de ponta chanfrada que cobre só a metade de baixo das letras, como mão de verdade faz.',
+    own:'Dá significado à cor que vocês já escolheram (lime = o que você marcou como seu) em vez de usá-la como enfeite. E vira linguagem de UI: destaque de termo no caderno, seleção de texto.',
+    risk:'Grifo em palavra é efeito comum de landing page. O que separa é o chanfro de 15° e a cobertura parcial. O “e” tem que ser convertido em contorno antes de virar arquivo final.',
+    sketch:['Faixa que para no meio da palavra (estudo em andamento)','Chanfro irregular só no tamanho grande, reto no favicon','Hanken 500 contra 700 no “e” do favicon'] },
+  { id:'cerquilha', name:'Cerquilha',
+    idea:'O # é a primeira tecla de todo caderno Markdown e é literalmente uma grade com um centro. O centro, em lime, é o hub. Inclinado 6°, como o # tipográfico, para não virar jogo da velha.',
+    own:'Amarra local-first, Markdown e “Hub” sem desenhar rede. É o favicon mais firme das cinco.',
+    risk:'Hashtag, redes sociais, o antigo logo do Slack. Sem a inclinação e sem a célula preenchida fica genérico.',
+    sketch:['Célula de canto em vez do centro: o passo atual','Célula com a cor do status (azul, âmbar, coral, lime) no ícone do app','Traços com espessuras diferentes, horizontais mais finos'] },
+  { id:'curva', name:'Curva de revisão',
+    idea:'A curva do esquecimento com duas revisões: cada queda é mais lenta que a anterior. Uma linha só, que é gráfico e assinatura ao mesmo tempo.',
+    own:'É a ciência por trás da fila de revisão, desenhada sem metáfora nenhuma.',
+    risk:'A mais fácil de ler errado: gráfico de bolsa, eletrocardiograma, onda de áudio. Fraca no favicon. Rende mais como elemento de apoio (estado vazio, sublinhado do wordmark) do que como marca.',
+    sketch:['Só a última queda como sublinhado do wordmark','Fechar a linha num “e” minúsculo','Três quedas em vez de duas, testando a 20px'] },
+];
+
+document.getElementById('dirs').innerHTML = DIRS.map(d => `
+  <section class="dir" aria-labelledby="${d.id}-h">
+    <div class="stage" id="${d.id}-stage">
+      <div class="hero">
+        <div class="mark-layer" style="position:absolute;inset:0">${svg(d.id,'dark',320).replace('width="320" height="320"','width="100%" height="100%"')}</div>
+        <svg class="guide" viewBox="0 0 32 32" aria-hidden="true">${GUIDES[d.id]}</svg>
+      </div>
+      <button class="toggle" type="button" aria-pressed="false" aria-controls="${d.id}-stage">Construção</button>
+    </div>
+    <div class="body">
+      <h2 id="${d.id}-h">${d.name}</h2>
+      <p class="idea">${d.idea}</p>
+      <div class="notes">
+        <div><h3>Por que é de vocês</h3><p>${d.own}</p></div>
+        <div><h3>Risco</h3><p>${d.risk}</p></div>
+        <div><h3>Pra rabiscar</h3><ul>${d.sketch.map(x=>`<li>${x}</li>`).join('')}</ul></div>
+      </div>
+      <div class="use">
+        <div class="bar">${lockup(d,24,18)}<span class="where">HubView · md</span></div>
+        <div class="bar sm">${lockup(d,20,15)}<span class="where">StudyRoomView · sm</span></div>
+        <div class="row">
+          <div class="tabs">
+            <div class="strip dark"><div class="tab">${tile(d.id,16)}EstudosHub</div></div>
+            <div class="strip light"><div class="tab">${tile(d.id,16)}EstudosHub</div></div>
+          </div>
+          <div class="tiles">
+            <div><div class="tile">${svg(d.id,'dark',56)}</div><p class="tile-cap">escuro</p></div>
+            <div><div class="tile lime">${svg(d.id,'lime',56)}</div><p class="tile-cap">lime</p></div>
+            <div><div class="tile paper">${svg(d.id,'paper',56)}</div><p class="tile-cap">1 cor</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>`).join('');
+
+document.querySelectorAll('[data-mark]').forEach(el => { el.innerHTML = svg(el.dataset.mark,'dark',+el.dataset.px); });
+document.querySelectorAll('.toggle').forEach(b => b.addEventListener('click', () => {
+  const on = b.getAttribute('aria-pressed') !== 'true';
+  b.setAttribute('aria-pressed', on);
+  b.closest('.stage').classList.toggle('is-guide', on);
+}));
+// ?guia na URL abre todas as construcoes (usado para conferir).
+if (location.search.includes('guia')) document.querySelectorAll('.toggle').forEach(b => b.click());
+</script>
+</body>
+</html>
