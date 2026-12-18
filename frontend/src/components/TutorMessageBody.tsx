@@ -6,9 +6,12 @@ import type {
   ResearchMode,
   RunnerCapability,
   RunnerLanguage,
+  SubitemDrillRunRequest,
+  SubitemDrillRunResponse,
 } from "../types/contracts";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { QuizCard, type QuizAnswerPayload } from "./QuizCard";
+import { TakeawayCard } from "./TakeawayCard";
 import { CheckpointCard } from "./CheckpointCard";
 import { NudgeCard } from "./NudgeCard";
 import { RoadmapProposalCard } from "./RoadmapProposalCard";
@@ -33,6 +36,9 @@ interface TutorMessageBodyProps {
   ) => void;
   onSubmitTask?: (payload: TaskSubmitPayload) => void;
   onRunCode?: (payload: { language: RunnerLanguage; code: string }) => Promise<CodeRunResponse>;
+  onRunDrill?: (
+    payload: SubitemDrillRunRequest
+  ) => Promise<SubitemDrillRunResponse>;
   onRequestNudge: (contextText: string, thinkingDraft?: string) => void;
   onSkipExplain: (contextText: string, thinkingDraft?: string) => void;
   onApproveRoadmap?: (markdown: string) => Promise<void> | void;
@@ -244,6 +250,7 @@ export function TutorMessageBody({
   onSubmitCheckpoint,
   onSubmitTask,
   onRunCode,
+  onRunDrill,
   onRequestNudge,
   onSkipExplain,
   onApproveRoadmap,
@@ -336,10 +343,14 @@ export function TutorMessageBody({
               runnerCapabilities={runnerCapabilities}
               onSubmitTask={onSubmitTask}
               onRunCode={onRunCode}
+              onRunDrill={onRunDrill}
               onRequestNudge={onRequestNudge}
               onSkipExplain={onSkipExplain}
             />
           );
+        }
+        if (seg.type === "takeaway") {
+          return <TakeawayCard key={seg.id} block={seg} />;
         }
         if (seg.type === "eval") {
           return <EvalCard key={seg.id} block={seg} />;

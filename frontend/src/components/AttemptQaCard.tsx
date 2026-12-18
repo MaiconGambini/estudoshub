@@ -18,7 +18,9 @@ const KIND_LABEL: Record<TaskKind, string> = {
   quiz: "Quiz",
   checkpoint: "Checkpoint",
   code_full: "Código",
+  code_drill: "Micro-Drill",
   debug_drill: "Debug",
+  predict_output: "Prever Saída",
   parsons: "Parsons",
   feynman_rubric: "Feynman",
   language_output: "Idioma",
@@ -96,7 +98,9 @@ function extractCorrectKey(correctAnswer: string | undefined): string | null {
 function isCodeResponse(attempt: AttemptRecord): boolean {
   if (
     attempt.task_kind === "code_full" ||
+    attempt.task_kind === "code_drill" ||
     attempt.task_kind === "debug_drill" ||
+    attempt.task_kind === "predict_output" ||
     attempt.task_kind === "parsons"
   ) {
     return true;

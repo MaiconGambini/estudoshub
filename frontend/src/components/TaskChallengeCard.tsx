@@ -4,6 +4,8 @@ import type {
   CodeRunResponse,
   RunnerCapability,
   RunnerLanguage,
+  SubitemDrillRunRequest,
+  SubitemDrillRunResponse,
   TaskKind,
 } from "../types/contracts";
 import { MarkdownRenderer } from "./MarkdownRenderer";
@@ -34,6 +36,7 @@ interface TaskChallengeCardProps {
   runnerCapabilities?: RunnerCapability[];
   onSubmitTask?: (payload: TaskSubmitPayload) => void;
   onRunCode?: (payload: { language: RunnerLanguage; code: string }) => Promise<CodeRunResponse>;
+  onRunDrill?: (payload: SubitemDrillRunRequest) => Promise<SubitemDrillRunResponse>;
   onRequestNudge?: (contextText: string, thinkingDraft?: string) => void;
   onSkipExplain?: (contextText: string, thinkingDraft?: string) => void;
 }
@@ -50,7 +53,9 @@ const KIND_LABELS: Record<TaskKind, string> = {
   quiz: "Quiz",
   checkpoint: "Checkpoint",
   code_full: "Código",
+  code_drill: "Micro-Drill",
   debug_drill: "Debug Drill",
+  predict_output: "Prever Saída",
   parsons: "Parsons",
   feynman_rubric: "Feynman",
   language_output: "Idioma",
@@ -110,11 +115,16 @@ export function TaskChallengeCard({
   runnerCapabilities,
   onSubmitTask,
   onRunCode,
+  onRunDrill,
   onRequestNudge,
   onSkipExplain,
 }: TaskChallengeCardProps) {
   const storageKey = `extudos:v2:task:${storageScope || "default"}:${block.taskId}:${hashString(block.prompt).toString(36)}`;
-  const isCodeKind = block.kind === "code_full" || block.kind === "debug_drill";
+  const isCodeKind =
+    block.kind === "code_full" ||
+    block.kind === "code_drill" ||
+    block.kind === "debug_drill" ||
+    block.kind === "predict_output";
   const isParsonsKind = block.kind === "parsons";
 
   const initialShuffledBlocks = useMemo(
@@ -182,6 +192,11 @@ export function TaskChallengeCard({
   const [runResult, setRunResult] = useState<CodeRunResponse | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
 
+  const [drillRunning, setDrillRunning] = useState(false);
+  const [drillResult, setDrillResult] = useState<SubitemDrillRunResponse | null>(null);
+  const [drillError, setDrillError] = useState<string | null>(null);
+  const [drillPassed, setDrillPassed] = useState(false);
+
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -220,6 +235,13 @@ export function TaskChallengeCard({
     Boolean(runnerLang) &&
     (runnerCapabilities === undefined || capability?.available === true);
 
+  const drillTests = block.tests ?? [];
+  const hasDrillTests = drillTests.length > 0 && Boolean(onRunDrill);
+  const drillLanguage: RunnerLanguage =
+    runnerLang ??
+    runnerCapabilities?.find((c) => c.available)?.language ??
+    "python";
+
   const totalHints = block.hints?.length ?? 0;
   const visibleHints = block.hints ? block.hints.slice(0, hintsUsed) : [];
 
@@ -235,6 +257,8 @@ export function TaskChallengeCard({
     setResponseText(nextValue);
     setRunResult(null);
     setRunError(null);
+    setDrillResult(null);
+    setDrillError(null);
   };
 
   const handleResetCode = () => {
@@ -242,6 +266,8 @@ export function TaskChallengeCard({
     setResponseText(block.starterCode ?? "");
     setRunResult(null);
     setRunError(null);
+    setDrillResult(null);
+    setDrillError(null);
   };
 
   const handleMoveParsons = (index: number, delta: -1 | 1) => {
@@ -268,6 +294,35 @@ export function TaskChallengeCard({
       setRunError(err instanceof Error ? err.message : "Erro ao executar código.");
     } finally {
       setIsRunning(false);
+    }
+  };
+
+  const handleRunDrill = async () => {
+    if (!onRunDrill || drillTests.length === 0 || drillRunning || disabled) return;
+    if (!responseText.trim()) return;
+    setDrillRunning(true);
+    setDrillError(null);
+    try {
+      const res = await onRunDrill({
+        task_id: block.taskId,
+        title: block.title,
+        kind: block.kind,
+        language: drillLanguage,
+        code: responseText,
+        tests: drillTests,
+        auto_advance: true,
+      });
+      setDrillResult(res);
+      if (res.passed_all) {
+        setDrillPassed(true);
+        setSubmitted(true);
+      }
+    } catch (err) {
+      setDrillError(
+        err instanceof Error ? err.message : "Erro ao rodar os testes."
+      );
+    } finally {
+      setDrillRunning(false);
     }
   };
 
@@ -524,6 +579,132 @@ export function TaskChallengeCard({
         </div>
       )}
 
+      {isCodeKind && drillError && (
+        <div
+          className="reveal bad"
+          role="alert"
+          style={{
+            background: "var(--bg, #0a0c0f)",
+            border: "1px solid var(--line, #252b35)",
+            boxShadow: "inset 3px 0 0 var(--f, #ff8f70)",
+            fontSize: 13,
+          }}
+        >
+          {drillError}
+        </div>
+      )}
+
+      {isCodeKind && drillResult && (
+        <div
+          className={`reveal ${drillResult.passed_all ? "ok" : "bad"} eh-drill-result`}
+          aria-label="Resultado dos testes"
+          style={{
+            background: "var(--bg, #0a0c0f)",
+            border: "1px solid var(--line, #252b35)",
+            boxShadow: `inset 3px 0 0 ${drillResult.passed_all ? "var(--ac, #c8f25b)" : "var(--f, #ff8f70)"}`,
+            display: "grid",
+            gap: 8,
+            fontSize: 13,
+          }}
+        >
+          {drillResult.passed_all ? (
+            <div
+              role="status"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+                fontWeight: 700,
+                fontFamily: MONO,
+                color: "var(--ac, #c8f25b)",
+              }}
+            >
+              <span>✓ Todos os testes passaram!</span>
+              {drillResult.auto_mastered && (
+                <span
+                  className="badge"
+                  style={{
+                    fontFamily: MONO,
+                    fontWeight: 600,
+                    color: "var(--on-ac, #0a0c0f)",
+                    background: "var(--ac, #c8f25b)",
+                    borderColor: "var(--ac, #c8f25b)",
+                  }}
+                >
+                  Subtópico dominado automaticamente!
+                </span>
+              )}
+            </div>
+          ) : (
+            <div
+              style={{
+                fontWeight: 600,
+                fontFamily: MONO,
+                fontVariantNumeric: "tabular-nums",
+                color: "var(--f, #ff8f70)",
+              }}
+            >
+              {drillResult.executed
+                ? `${drillResult.passed_count}/${drillResult.total_count} testes passaram — ajuste o código e tente de novo.`
+                : drillResult.error || "Execução indisponível."}
+            </div>
+          )}
+
+          {drillResult.test_results.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 6,
+              }}
+            >
+              {drillResult.test_results.map((t, idx) => {
+                const label = t.name || `Caso ${idx + 1}`;
+                return (
+                  <div
+                    key={`${label}-${idx}`}
+                    className={`eh-drill-chip ${t.passed ? "is-pass" : "is-fail"}`}
+                    style={{
+                      display: "grid",
+                      gap: 2,
+                      padding: "4px 8px",
+                      borderRadius: 7,
+                      border: `1px solid ${t.passed ? "rgba(200, 242, 91, 0.35)" : "rgba(255, 143, 112, 0.4)"}`,
+                      background: t.passed
+                        ? "rgba(200, 242, 91, 0.08)"
+                        : "rgba(255, 143, 112, 0.08)",
+                      fontFamily: MONO,
+                      fontSize: 11.5,
+                      color: t.passed
+                        ? "var(--ac, #c8f25b)"
+                        : "var(--f, #ff8f70)",
+                    }}
+                  >
+                    <span style={{ fontWeight: 600 }}>
+                      {t.passed ? "✓" : "✗"} {label}
+                    </span>
+                    {!t.passed && (
+                      <span
+                        style={{
+                          color: "var(--mu, #8d96a3)",
+                          whiteSpace: "pre-wrap",
+                          wordBreak: "break-word",
+                        }}
+                      >
+                        esperado: {JSON.stringify(t.expected_stdout)} · obtido:{" "}
+                        {JSON.stringify(t.stdout)}
+                        {t.timed_out ? " · timeout" : ""}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {isParsonsKind && (
         <div className="parsons-list" style={{ display: "grid", gap: 6 }} aria-label="Blocos para ordenar">
           {parsonsBlocks.map((line, idx) => (
@@ -636,7 +817,7 @@ export function TaskChallengeCard({
         </div>
       )}
 
-      {submitted && (
+      {submitted && !drillPassed && (
         <div className="reveal ok">
           <b>Tentativa v{revisionNumber} enviada.</b> O tutor avalia sua resposta abaixo.
         </div>
@@ -646,7 +827,20 @@ export function TaskChallengeCard({
 
   const renderFooter = (inFocus = false) => (
     <div className="qa-foot">
-      {isCodeKind && canRunLocally && (
+      {isCodeKind && hasDrillTests && (
+        <button
+          type="button"
+          className="btn"
+          style={LIME_BTN}
+          disabled={!responseText.trim() || drillRunning || disabled}
+          onClick={handleRunDrill}
+        >
+          {drillRunning
+            ? "Rodando testes…"
+            : `▶ Rodar testes (${drillTests.length})`}
+        </button>
+      )}
+      {isCodeKind && canRunLocally && !hasDrillTests && (
         <button
           type="button"
           className="btn"
@@ -656,7 +850,7 @@ export function TaskChallengeCard({
           {isRunning ? "Rodando…" : "Rodar código"}
         </button>
       )}
-      {submitted ? (
+      {!drillPassed && (submitted ? (
         <button
           type="button"
           className="btn"
@@ -675,7 +869,7 @@ export function TaskChallengeCard({
         >
           {revisionNumber > 1 ? `Enviar revisão v${revisionNumber}` : "Enviar tentativa"}
         </button>
-      )}
+      ))}
       <button
         type="button"
         className="btn"
