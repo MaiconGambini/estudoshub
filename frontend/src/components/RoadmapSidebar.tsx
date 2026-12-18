@@ -145,14 +145,14 @@ function SubitemStateIcon({
   if (state === "mastered") {
     return (
       <span className="hi-sub-icon is-mastered" aria-hidden="true">
+        {/* Mesmo ✓ da marca "Erro aparado": 90°, ponta reta, quina viva. */}
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-          <circle cx="8" cy="8" r="7" fill="var(--ac, #c8f25b)" />
           <path
-            d="M4.8 8.2 7 10.4 11.4 5.8"
-            stroke="var(--ac-ink, #0a0c0f)"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            d="M2.9 8.4 6.5 12 13.1 5.4"
+            stroke="var(--ac, #c8f25b)"
+            strokeWidth="2.4"
+            strokeLinecap="butt"
+            strokeLinejoin="miter"
           />
         </svg>
       </span>

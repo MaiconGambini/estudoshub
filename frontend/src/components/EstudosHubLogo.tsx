@@ -12,16 +12,48 @@ const ICON_PX: Record<NonNullable<EstudosHubLogoProps["size"]>, number> = {
 
 const WORDMARK_PX: Record<NonNullable<EstudosHubLogoProps["size"]>, number> = {
   sm: 15,
-  md: 18,
-  lg: 24,
+  md: 17,
+  lg: 22,
 };
+
+/**
+ * Marca "Erro aparado" (V2 · corte paralelo 45°): um ✕ cuja metade de cima
+ * vira ✓ lime; as duas pernas de baixo, cortadas, ficam cinza. Geometria em
+ * prototype/brand-estudoshub/04-erro-aparado-refino.html.
+ */
+export function EstudosHubMark({ px, className }: { px: number; className?: string }) {
+  return (
+    <svg
+      className={["eh-brand-mark", className].filter(Boolean).join(" ")}
+      width={px}
+      height={px}
+      viewBox="0 0 64 64"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M31.4 41.4 L41.5 51.5 M20.6 41.4 L10.5 51.5"
+        style={{ stroke: "var(--mu, #8d96a3)", strokeOpacity: 0.72 }}
+        strokeWidth="8.5"
+        strokeLinecap="butt"
+      />
+      <path
+        d="M11.5 21.5 L26 36 L52.5 9.5"
+        style={{ stroke: "var(--ac, #c8f25b)" }}
+        strokeWidth="8.5"
+        strokeLinecap="butt"
+        strokeLinejoin="miter"
+      />
+    </svg>
+  );
+}
 
 export function EstudosHubLogo({
   size = "md",
   showWordmark = true,
   className,
 }: EstudosHubLogoProps) {
-  const px = ICON_PX[size];
   const classes = ["eh-brand-lockup", `eh-brand-lockup--${size}`, className]
     .filter(Boolean)
     .join(" ");
@@ -31,49 +63,10 @@ export function EstudosHubLogo({
       className={classes}
       {...(showWordmark ? {} : { role: "img", "aria-label": "EstudosHub" })}
     >
-      <svg
-        className="eh-brand-mark"
-        width={px}
-        height={px}
-        viewBox="0 0 32 32"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <path
-          d="M16 5 25.5 10.5V21.5L16 27 6.5 21.5V10.5Z"
-          fill="none"
-          stroke="#5a6472"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M16 16V5M16 16 25.5 21.5M16 16 6.5 21.5"
-          fill="none"
-          stroke="#c8f25b"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-        <circle cx="16" cy="5" r="2.5" fill="#e9ecf0" />
-        <circle cx="25.5" cy="10.5" r="2.5" fill="#e9ecf0" />
-        <circle cx="25.5" cy="21.5" r="2.5" fill="#e9ecf0" />
-        <circle cx="16" cy="27" r="2.5" fill="#e9ecf0" />
-        <circle cx="6.5" cy="21.5" r="2.5" fill="#e9ecf0" />
-        <circle cx="6.5" cy="10.5" r="2.5" fill="#e9ecf0" />
-        <circle cx="16" cy="16" r="4.5" fill="#c8f25b" />
-      </svg>
+      <EstudosHubMark px={ICON_PX[size]} />
       {showWordmark && (
-        <span
-          className="eh-wordmark"
-          style={{
-            color: "#e9ecf0",
-            fontFamily: '"Hanken Grotesk", system-ui, sans-serif',
-            fontWeight: 700,
-            letterSpacing: "-0.04em",
-            fontSize: WORDMARK_PX[size],
-            lineHeight: 1,
-          }}
-        >
-          Estudos<span style={{ color: "#c8f25b" }}>Hub</span>
+        <span className="eh-wordmark" style={{ fontSize: WORDMARK_PX[size] }}>
+          EstudosHub
         </span>
       )}
     </span>

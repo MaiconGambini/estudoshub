@@ -345,15 +345,6 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
                 className="btn"
                 aria-label="Gerenciar modelos e provedores de IA"
                 title="Gerenciar modelos, CLIs locais e chaves de API"
-                style={
-                  anyAvailable
-                    ? {
-                        borderColor: "rgba(200, 242, 91, 0.45)",
-                        background: "rgba(200, 242, 91, 0.1)",
-                        color: "var(--ac)",
-                      }
-                    : undefined
-                }
                 onClick={() => {
                   setCfgDraft(config);
                   setSettingsTab("connections");
@@ -412,10 +403,7 @@ export function HubView({ onOpenStudy, onToast }: HubViewProps) {
 
       <main className="hub-main">
         <div className="greet">
-          <div>
-            <div className="eyebrow">Sessão local · arquivos transparentes</div>
-            <h1>Seus estudos</h1>
-          </div>
+          <h1>Seus estudos</h1>
         </div>
 
         {error && (
