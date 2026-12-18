@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -22,15 +23,176 @@ from app.schemas import (
 MAX_OUTPUT_BYTES = 32_768
 EXEC_TIMEOUT_SECONDS = 5.0
 RUST_COMPILE_TIMEOUT_SECONDS = 12.0
+MSVC_PROBE_TIMEOUT_SECONDS = 15.0
+VSWHERE_TIMEOUT_SECONDS = 5.0
+RUST_LINKER_MISSING_HINT = (
+    "rustc encontrado, mas linker MSVC ausente "
+    "(instale Visual Studio C++ Build Tools ou toolchain GNU)"
+)
+
+_MSVC_ENV_UPPER_KEYS = (
+    "PATH",
+    "LIB",
+    "INCLUDE",
+    "LIBPATH",
+    "WINDOWSSDKDIR",
+    "WINDOWSSDKVERSION",
+    "UCRTVERSION",
+    "VCTOOLSINSTALLDIR",
+)
+_MSVC_ENV_ALIASES = {
+    "WINDOWSSDKDIR": "WindowsSdkDir",
+    "WINDOWSSDKVERSION": "WindowsSDKVersion",
+    "UCRTVERSION": "UCRTVersion",
+    "VCTOOLSINSTALLDIR": "VCToolsInstallDir",
+}
+_NT_ALLOWED_ENV_KEYS = ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PATHEXT")
 
 
-def _sanitized_env() -> dict[str, str]:
-    """Return a minimal environment without user tokens, API keys, or secrets."""
+def _find_vcvars64_bat() -> Path | None:
+    candidates: list[Path] = []
+    program_files_x86 = Path(
+        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+    )
+    vswhere = program_files_x86 / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if vswhere.is_file():
+        try:
+            proc = subprocess.run(
+                [
+                    str(vswhere),
+                    "-latest",
+                    "-products",
+                    "*",
+                    "-requires",
+                    "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                    "-property",
+                    "installationPath",
+                ],
+                capture_output=True,
+                env=_sanitized_env(),
+                timeout=VSWHERE_TIMEOUT_SECONDS,
+                check=False,
+            )
+            out = (proc.stdout or b"").decode("utf-8", errors="replace")
+            for line in out.splitlines():
+                install_path = line.strip()
+                if install_path:
+                    candidates.append(
+                        Path(install_path)
+                        / "VC"
+                        / "Auxiliary"
+                        / "Build"
+                        / "vcvars64.bat"
+                    )
+        except Exception:
+            pass
+
+    roots = (
+        os.environ.get("ProgramFiles", r"C:\Program Files"),
+        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+    )
+    for root in roots:
+        try:
+            pattern = "Microsoft Visual Studio/*/*/VC/Auxiliary/Build/vcvars64.bat"
+            candidates.extend(sorted(Path(root).glob(pattern), reverse=True))
+        except Exception:
+            continue
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+@lru_cache(maxsize=1)
+def _resolve_windows_msvc_env() -> dict[str, str]:
+    """Return the safe MSVC build env (PATH/LIB/INCLUDE/...) or an empty dict.
+
+    Resolution is expensive (spawns ``vcvars64.bat``), so it runs at most once per
+    process and only exposes whitelisted compiler/linker variables.
+    """
+    if os.name != "nt":
+        return {}
+    bat = _find_vcvars64_bat()
+    if bat is None:
+        return {}
+    try:
+        proc = subprocess.run(
+            [
+                "cmd.exe",
+                "/d",
+                "/c",
+                "call",
+                str(bat),
+                ">nul",
+                "2>&1",
+                "&&",
+                "set",
+            ],
+            capture_output=True,
+            env=_sanitized_env(),
+            timeout=MSVC_PROBE_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except Exception:
+        return {}
+    raw = (proc.stdout or b"").decode("utf-8", errors="replace")
+    if proc.returncode != 0 or not raw:
+        return {}
+
+    upper: dict[str, str] = {}
+    for line in raw.splitlines():
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip().upper()
+        if key in _MSVC_ENV_UPPER_KEYS:
+            upper[key] = value
+
+    resolved: dict[str, str] = {}
+    for key in ("PATH", "LIB", "INCLUDE", "LIBPATH"):
+        value = upper.get(key)
+        if value:
+            resolved[key] = value
+    for upper_key, canonical in _MSVC_ENV_ALIASES.items():
+        value = upper.get(upper_key)
+        if value:
+            resolved[canonical] = value
+    if not resolved.get("PATH") and not (
+        resolved.get("LIB") and resolved.get("INCLUDE")
+    ):
+        return {}
+    return resolved
+
+
+def _needs_windows_msvc_env(env: dict[str, str]) -> bool:
+    if not env.get("LIB") or not env.get("INCLUDE"):
+        return True
+    return shutil.which("link.exe", path=env.get("PATH", "")) is None
+
+
+def _sanitized_env(language: RunnerLanguage | None = None) -> dict[str, str]:
+    """Return a minimal environment without user tokens, API keys, or secrets.
+
+    For Windows Rust compiles only, whitelisted MSVC linker variables
+    (PATH/LIB/INCLUDE/LIBPATH/SDK vars) are injected so ``rustc`` can find
+    ``link.exe`` without running user code with those variables.
+    """
     if os.name == "nt":
-        allowed = ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PATHEXT")
-        env = {k: os.environ[k] for k in allowed if k in os.environ}
+        env = {k: os.environ[k] for k in _NT_ALLOWED_ENV_KEYS if k in os.environ}
         if "PATH" not in env:
             env["PATH"] = ""
+        if language == "rust" and _needs_windows_msvc_env(env):
+            msvc_env = _resolve_windows_msvc_env()
+            if msvc_env:
+                msvc_path = msvc_env.get("PATH", "")
+                if msvc_path:
+                    env["PATH"] = (
+                        f"{msvc_path};{env['PATH']}" if env["PATH"] else msvc_path
+                    )
+                for key, value in msvc_env.items():
+                    if key != "PATH":
+                        env.setdefault(key, value)
         return env
     return {
         "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
@@ -64,15 +226,53 @@ def _probe_version(executable: str) -> str | None:
         return None
 
 
-def detect_runner_capabilities() -> RunnerCapabilitiesResponse:
+@lru_cache(maxsize=4)
+def _rust_liveness_ok(executable: str) -> bool:
+    """Compile a tiny Rust program once to prove the linker works."""
+    if not executable:
+        return False
+    try:
+        with tempfile.TemporaryDirectory(prefix="extudos_rust_probe_") as tmp:
+            tmp_path = Path(tmp)
+            src = tmp_path / "probe.rs"
+            src.write_text("fn main() {}\n", encoding="utf-8")
+            bin_name = "probe.exe" if os.name == "nt" else "probe"
+            bin_path = tmp_path / bin_name
+            try:
+                proc = subprocess.run(
+                    [executable, str(src), "-o", str(bin_path)],
+                    cwd=str(tmp_path),
+                    env=_sanitized_env("rust"),
+                    capture_output=True,
+                    timeout=RUST_COMPILE_TIMEOUT_SECONDS,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                return False
+            return proc.returncode == 0 and bin_path.exists()
+    except Exception:
+        return False
+
+
+@lru_cache(maxsize=1)
+def _detect_runner_capabilities_cached() -> RunnerCapabilitiesResponse:
     caps: list[RunnerCapability] = []
     for lang in ("python", "javascript", "rust"):
         exe = _resolve_runtime(lang)  # type: ignore[arg-type]
         version = _probe_version(exe) if exe else None
+        available = bool(exe)
+        if lang == "rust" and available and exe:
+            if not _rust_liveness_ok(exe):
+                available = False
+                if os.name == "nt" and not _resolve_windows_msvc_env():
+                    hint = RUST_LINKER_MISSING_HINT
+                else:
+                    hint = "compilação de teste falhou; verifique o linker/toolchain Rust"
+                version = f"{version} — {hint}" if version else hint
         caps.append(
             RunnerCapability(
                 language=lang,  # type: ignore[arg-type]
-                available=bool(exe),
+                available=available,
                 executable=exe,
                 version=version,
             )
@@ -81,6 +281,22 @@ def detect_runner_capabilities() -> RunnerCapabilitiesResponse:
         capabilities=caps,
         sandbox_mode="isolated_subprocess_tempdir",
     )
+
+
+def detect_runner_capabilities() -> RunnerCapabilitiesResponse:
+    return _detect_runner_capabilities_cached().model_copy(deep=True)
+
+
+def clear_runner_cache() -> None:
+    """Clear cached capability/liveness/MSVC probes (used by tests)."""
+    for fn in (
+        _resolve_windows_msvc_env,
+        _rust_liveness_ok,
+        _detect_runner_capabilities_cached,
+    ):
+        clear = getattr(fn, "cache_clear", None)
+        if callable(clear):
+            clear()
 
 
 def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
@@ -131,11 +347,12 @@ def _run_subprocess(
     cwd: Path,
     stdin_data: str = "",
     timeout_seconds: float = EXEC_TIMEOUT_SECONDS,
+    env: dict[str, str] | None = None,
 ) -> tuple[int | None, str, str, bool]:
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd),
-        env=_sanitized_env(),
+        env=env if env is not None else _sanitized_env(),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -201,6 +418,7 @@ def run_code_sandbox(req: CodeRunRequest) -> CodeRunResponse:
                 [exe, str(src), "-o", str(bin_path)],
                 cwd=tmp_path,
                 timeout_seconds=RUST_COMPILE_TIMEOUT_SECONDS,
+                env=_sanitized_env("rust"),
             )
             if c_to or c_code != 0 or not bin_path.exists():
                 duration_ms = int((time.perf_counter() - started) * 1000)
