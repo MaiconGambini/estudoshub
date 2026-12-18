@@ -44,10 +44,13 @@ import type {
   StepNotebook,
   StreamChatRequest,
   StreamSideChatRequest,
+  StudyCheatsheetResponse,
   StudyDetail,
   StudyKind,
   StudySummary,
   SubguideCreateRequest,
+  SubitemDrillRunRequest,
+  SubitemDrillRunResponse,
   SubitemPlacementResponse,
   SubitemSessionResponse,
   TutorConfig,
@@ -819,4 +822,24 @@ export async function skipModuleChallenge(
     method: "POST",
     body: JSON.stringify({}),
   });
+}
+
+// ─── v6: Cheatsheet ("Cola do Estudo") & Subitem Micro-Drills ───────────────
+
+export async function getStudyCheatsheet(slug: string): Promise<StudyCheatsheetResponse> {
+  return requestJson(`/api/studies/${encodeURIComponent(slug)}/cheatsheet`);
+}
+
+export async function runSubitemDrill(
+  slug: string,
+  subitemId: string,
+  payload: SubitemDrillRunRequest
+): Promise<SubitemDrillRunResponse> {
+  return requestJson(
+    `/api/studies/${encodeURIComponent(slug)}/subitems/${encodeURIComponent(subitemId)}/drill/run`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
 }

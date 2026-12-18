@@ -205,6 +205,12 @@ export interface KnowledgeNode {
   status: RoadmapStatus;
   status_origin: StatusOrigin;
   evidence_count: number;
+  one_liner?: string;
+  mental_model?: string;
+  example?: string;
+  example_language?: string;
+  gotcha?: string;
+  tags?: string[];
 }
 
 export interface KnowledgeEdge {
@@ -407,7 +413,9 @@ export type TaskKind =
   | "quiz"
   | "checkpoint"
   | "code_full"
+  | "code_drill"
   | "debug_drill"
+  | "predict_output"
   | "parsons"
   | "feynman_rubric"
   | "language_output"
@@ -561,6 +569,80 @@ export interface CodeRunResponse {
   duration_ms: number;
   test_results: CodeTestResult[];
   error?: string | null;
+}
+
+// ─── v6: LearnedCards, Cheatsheet ("Cola do Estudo") & Subitem Drills ────────
+
+export interface LearnedCard {
+  id: string;
+  subitem_id: string;
+  step_id: string;
+  concept: string;
+  one_liner: string;
+  mental_model: string;
+  example: string;
+  example_language: string;
+  gotcha: string;
+  tags: string[];
+  source: "takeaway_block" | "drill_pass" | "fallback" | "manual";
+  mastered_at: string;
+  evidence_attempt_ids: string[];
+}
+
+export interface CheatsheetSubtopic {
+  subitem_id: string;
+  title: string;
+  status: string;
+  cards: LearnedCard[];
+}
+
+export interface CheatsheetModule {
+  step_id: string;
+  title: string;
+  status: string;
+  mastered_count: number;
+  total_count: number;
+  subtopics: CheatsheetSubtopic[];
+}
+
+export interface StudyCheatsheetResponse {
+  study_slug: string;
+  study_title: string;
+  domain_profile: string;
+  total_cards: number;
+  mastered_subtopics: number;
+  total_subtopics: number;
+  generated_at: string;
+  modules: CheatsheetModule[];
+}
+
+export interface SubitemDrillRunRequest {
+  task_id?: string;
+  title?: string;
+  kind?: string;
+  language: RunnerLanguage;
+  code: string;
+  tests: CodeTestCase[];
+  auto_advance?: boolean;
+}
+
+export interface SubitemDrillRunResponse {
+  executed: boolean;
+  language: RunnerLanguage;
+  passed_all: boolean;
+  passed_count: number;
+  total_count: number;
+  stdout: string;
+  stderr: string;
+  timed_out: boolean;
+  duration_ms: number;
+  error: string;
+  test_results: CodeTestResult[];
+  attempt_id: string;
+  auto_mastered: boolean;
+  completed_subitem?: { id: string; title: string; item_id: string } | null;
+  unlocked_subitem?: { id: string; title: string; item_id: string; session_id: string } | null;
+  unlocked_challenge?: { item_id: string; title: string } | null;
 }
 
 // ─── v4: MVP Criador de Cursos (Base / Plataforma) & .estudoshub.zip ─────────
